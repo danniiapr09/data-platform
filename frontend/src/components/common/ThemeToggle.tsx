@@ -27,19 +27,19 @@ export const ThemeToggle: React.FC = () => {
       type="button"
       onClick={() => setIsDark((prev) => !prev)}
       className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-button border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark text-text-secondary-light dark:text-text-secondary-dark hover:bg-header-light dark:hover:bg-header-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary-light dark:focus-visible:ring-brand-primary-dark transition-colors min-h-control whitespace-nowrap"
-      title={isDark ? 'Beralih ke Mode Terang' : 'Beralih ke Obsidian Data Mode'}
-      aria-label={isDark ? 'Beralih ke Mode Terang' : 'Beralih ke Obsidian Data Mode'}
+      title={isDark ? 'Beralih ke Light Mode' : 'Beralih ke Dark Mode'}
+      aria-label={isDark ? 'Beralih ke Light Mode' : 'Beralih ke Dark Mode'}
       aria-pressed={isDark}
     >
       {isDark ? (
         <>
           <Sun className="w-4 h-4 text-brand-primary-dark" />
-          <span className="hidden sm:inline">Mode Terang</span>
+          <span className="hidden sm:inline">Light Mode</span>
         </>
       ) : (
         <>
           <Moon className="w-4 h-4 text-brand-primary-light" />
-          <span className="hidden sm:inline">Obsidian Data Mode</span>
+          <span className="hidden sm:inline">Dark Mode</span>
         </>
       )}
     </button>

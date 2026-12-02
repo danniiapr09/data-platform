@@ -118,13 +118,13 @@ export const ChartCardShell: React.FC<ChartCardShellProps> = ({
       className={`rounded-card bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark flex flex-col overflow-hidden ${className}`}
     >
       {/* Header Kartu Grafik */}
-      <div className="p-4 border-b border-border-light dark:border-border-dark flex flex-wrap items-start justify-between gap-3">
+      <div className="p-4 border-b border-border-light dark:border-border-dark flex flex-col gap-3">
         <div className="flex items-start gap-3 min-w-0">
           {/* Thumbnail Indikator Tipe Diagram */}
           <div className="p-2 rounded-button bg-header-light dark:bg-header-dark border border-border-light dark:border-border-dark text-brand-primary-light dark:text-brand-primary-dark flex-shrink-0 mt-0.5">
             {icon}
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base font-semibold text-text-primary-light dark:text-text-primary-dark">
                 {title}
@@ -142,7 +142,10 @@ export const ChartCardShell: React.FC<ChartCardShellProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-xs font-mono text-text-secondary-light dark:text-text-secondary-dark mt-0.5 truncate">
+            <p
+              className="text-xs font-mono text-text-secondary-light dark:text-text-secondary-dark mt-0.5 truncate"
+              title={subtitle}
+            >
               {subtitle}
             </p>
             {truncationNote && (
@@ -153,52 +156,60 @@ export const ChartCardShell: React.FC<ChartCardShellProps> = ({
           </div>
         </div>
 
-        {/* Kontrol Aksi Kartu (Ekspor PNG, Ekspor SVG, Layar Penuh) */}
-        <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
-          {headerControls}
+        {/* Baris Kontrol & Aksi Kartu (Wrapping aman tanpa flex-shrink-0 agar tidak pernah terpotong) */}
+        {(headerControls || !isDisabledB07) && (
+          <div className="w-full flex flex-wrap items-center justify-between gap-2">
+            {headerControls ? (
+              <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+                {headerControls}
+              </div>
+            ) : (
+              <div />
+            )}
 
-          {!isDisabledB07 && (
-            <>
-              <button
-                type="button"
-                onClick={handleExportPng}
-                disabled={!canExportOrFullscreen || isExportingPng}
-                title="Unduh grafik sebagai gambar PNG (Sisi Klien)"
-                aria-label={`Unduh grafik ${title} sebagai PNG`}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-sm font-medium rounded-button bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark hover:bg-header-light dark:hover:bg-header-dark hover:text-text-primary-light dark:hover:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark disabled:opacity-50 disabled:cursor-not-allowed min-h-control"
-              >
-                <Download className="w-4 h-4" />
-                <span>PNG</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportSvg}
-                disabled={!canExportOrFullscreen}
-                title="Unduh grafik sebagai vektor SVG (Sisi Klien)"
-                aria-label={`Unduh grafik ${title} sebagai SVG`}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-sm font-medium rounded-button bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark hover:bg-header-light dark:hover:bg-header-dark hover:text-text-primary-light dark:hover:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark disabled:opacity-50 disabled:cursor-not-allowed min-h-control"
-              >
-                <FileCode className="w-4 h-4" />
-                <span>SVG</span>
-              </button>
-
-              {onOpenFullscreen && (
+            {!isDisabledB07 && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={onOpenFullscreen}
-                  disabled={!canExportOrFullscreen}
-                  title="Buka mode inspeksi layar penuh"
-                  aria-label={`Buka mode layar penuh untuk ${title}`}
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-sm font-medium rounded-button bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark hover:bg-header-light dark:hover:bg-header-dark hover:text-text-primary-light dark:hover:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark disabled:opacity-50 disabled:cursor-not-allowed min-h-control"
+                  onClick={handleExportPng}
+                  disabled={!canExportOrFullscreen || isExportingPng}
+                  title="Unduh grafik sebagai gambar PNG (Sisi Klien)"
+                  aria-label={`Unduh grafik ${title} sebagai PNG`}
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-sm font-medium rounded-button bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark hover:bg-header-light dark:hover:bg-header-dark hover:text-text-primary-light dark:hover:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark disabled:opacity-50 disabled:cursor-not-allowed min-h-control whitespace-nowrap"
                 >
-                  <Maximize2 className="w-4 h-4" />
-                  <span className="sr-only sm:not-sr-only">Layar Penuh</span>
+                  <Download className="w-4 h-4 flex-shrink-0" />
+                  <span>PNG</span>
                 </button>
-              )}
-            </>
-          )}
-        </div>
+
+                <button
+                  type="button"
+                  onClick={handleExportSvg}
+                  disabled={!canExportOrFullscreen}
+                  title="Unduh grafik sebagai vektor SVG (Sisi Klien)"
+                  aria-label={`Unduh grafik ${title} sebagai SVG`}
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-sm font-medium rounded-button bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark hover:bg-header-light dark:hover:bg-header-dark hover:text-text-primary-light dark:hover:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark disabled:opacity-50 disabled:cursor-not-allowed min-h-control whitespace-nowrap"
+                >
+                  <FileCode className="w-4 h-4 flex-shrink-0" />
+                  <span>SVG</span>
+                </button>
+
+                {onOpenFullscreen && (
+                  <button
+                    type="button"
+                    onClick={onOpenFullscreen}
+                    disabled={!canExportOrFullscreen}
+                    title="Buka mode inspeksi layar penuh"
+                    aria-label={`Buka mode layar penuh untuk ${title}`}
+                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-sm font-medium rounded-button bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark hover:bg-header-light dark:hover:bg-header-dark hover:text-text-primary-light dark:hover:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark disabled:opacity-50 disabled:cursor-not-allowed min-h-control whitespace-nowrap"
+                  >
+                    <Maximize2 className="w-4 h-4 flex-shrink-0" />
+                    <span>Layar Penuh</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Deskripsi Aksesibel Tersembunyi untuk Screen Reader */}

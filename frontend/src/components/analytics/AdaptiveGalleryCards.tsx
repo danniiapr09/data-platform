@@ -633,7 +633,7 @@ export const CategoryBarAndDonutCards: React.FC<
             aria-label="Batas jumlah kategori yang ditampilkan pada grafik batang"
             value={barTopLimit}
             onChange={(e) => setBarTopLimit(Number(e.target.value))}
-            className="px-2.5 py-1.5 text-xs font-mono rounded-input bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark min-h-control"
+            className="px-2.5 py-1.5 text-sm font-mono rounded-input bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark min-h-control max-w-full"
           >
             <option value={10}>10 Teratas</option>
             <option value={15}>15 Teratas</option>
@@ -1423,17 +1423,17 @@ export const TrendLineAndTimeHeatmapCards: React.FC<
           lineMode === 'groups' ? groupSeriesInfo.truncationNote : null
         }
         headerControls={
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
             {canUseGroupBy && (
               <div
-                className="inline-flex p-0.5 rounded-button bg-header-light dark:bg-header-dark border border-border-light dark:border-border-dark"
+                className="inline-flex flex-wrap p-0.5 rounded-button bg-header-light dark:bg-header-dark border border-border-light dark:border-border-dark max-w-full"
                 role="group"
                 aria-label="Mode seri grafik garis"
               >
                 <button
                   type="button"
                   onClick={() => setLineMode('indicators')}
-                  className={`px-2 py-1 text-xs font-semibold rounded-button min-h-[32px] ${
+                  className={`px-2.5 py-1.5 text-sm font-semibold rounded-button min-h-control whitespace-nowrap ${
                     lineMode === 'indicators'
                       ? 'bg-surface-light dark:bg-surface-dark text-brand-primary-light dark:text-brand-primary-dark'
                       : 'text-text-secondary-light dark:text-text-secondary-dark'
@@ -1444,7 +1444,7 @@ export const TrendLineAndTimeHeatmapCards: React.FC<
                 <button
                   type="button"
                   onClick={() => setLineMode('groups')}
-                  className={`px-2 py-1 text-xs font-semibold rounded-button min-h-[32px] ${
+                  className={`px-2.5 py-1.5 text-sm font-semibold rounded-button min-h-control whitespace-nowrap ${
                     lineMode === 'groups'
                       ? 'bg-surface-light dark:bg-surface-dark text-brand-primary-light dark:text-brand-primary-dark'
                       : 'text-text-secondary-light dark:text-text-secondary-dark'
@@ -1456,14 +1456,14 @@ export const TrendLineAndTimeHeatmapCards: React.FC<
             )}
 
             <div
-              className="inline-flex p-0.5 rounded-button bg-header-light dark:bg-header-dark border border-border-light dark:border-border-dark"
+              className="inline-flex flex-wrap p-0.5 rounded-button bg-header-light dark:bg-header-dark border border-border-light dark:border-border-dark max-w-full"
               role="group"
               aria-label="Filter rentang periode tren"
             >
               <button
                 type="button"
                 onClick={() => setPeriodRangeFilter('all')}
-                className={`px-2 py-1 text-xs font-semibold rounded-button min-h-[32px] ${
+                className={`px-2.5 py-1.5 text-sm font-semibold rounded-button min-h-control whitespace-nowrap ${
                   periodRangeFilter === 'all'
                     ? 'bg-surface-light dark:bg-surface-dark text-brand-primary-light dark:text-brand-primary-dark'
                     : 'text-text-secondary-light dark:text-text-secondary-dark'
@@ -1474,7 +1474,7 @@ export const TrendLineAndTimeHeatmapCards: React.FC<
               <button
                 type="button"
                 onClick={() => setPeriodRangeFilter('last5')}
-                className={`px-2 py-1 text-xs font-semibold rounded-button min-h-[32px] ${
+                className={`px-2.5 py-1.5 text-sm font-semibold rounded-button min-h-control whitespace-nowrap ${
                   periodRangeFilter === 'last5'
                     ? 'bg-surface-light dark:bg-surface-dark text-brand-primary-light dark:text-brand-primary-dark'
                     : 'text-text-secondary-light dark:text-text-secondary-dark'
@@ -2415,7 +2415,7 @@ export const B07GalleryCardsSection: React.FC<B07GalleryCardsSectionProps> = ({
         setHierarchyAggMode(e.target.value as 'active' | 'count')
       }
       aria-label="Mode agregasi hierarki"
-      className="px-2 py-1 text-xs rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark"
+      className="px-2.5 py-1.5 text-sm rounded-input border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark text-text-primary-light dark:text-text-primary-dark min-h-control max-w-full"
     >
       <option value="active">
         Ikuti panel ({AGGREGATION_LABELS[aggregation]})
