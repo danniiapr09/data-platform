@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -12,63 +13,111 @@ import {
   Download,
   Edit3,
   History,
+  RefreshCw,
   ShieldCheck,
   Table,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import { WorkspaceOutletContext } from '@/layouts/WorkspaceLayout';
 import { useWorkspaceTabState } from '@/context/WorkspaceTabStateContext';
 import { Button } from '@/components/common/Button';
+import { showToast } from '@/components/common/Toast';
 import { ProcessingTimelineCard } from '@/components/common/ProcessingTimelineList';
 import { DataTypeBadge, FormatFileBadge } from '@/components/common/StatusBadge';
 import { BACKEND_CAPABILITIES } from '@/config/backendCapabilities';
 import {
+  downloadDatasetCsv,
   getCleanDataPreview,
   getCleanReport,
   getDatasetColumnDictionary,
   getDatasetHistory,
   getDatasetPreview,
-  getExportCsvUrl,
+  getDatasets,
+  patchColumnDescription,
 } from '@/services/datasetService';
 import { ColumnProfileItem } from '@/types/dataset';
 import {
   formatCellValueId,
+  formatFileSizeId,
   formatNumberId,
   formatPercentId,
 } from '@/utils/formatters';
 
 interface AccessibleCsvExportButtonProps {
   datasetId: string;
+  datasetName?: string | null;
+  cleanVersion?: number | null;
+  hasCleanVersion: boolean;
   versionType: 'raw' | 'clean';
   label: string;
   tooltipId: string;
 }
 
 /**
- * Tombol ekspor CSV yang mematuhi saklar B-10.
- * Saat B-10 false: memakai aria-disabled="true" (tetap dapat difokus dengan keyboard Tab)
- * dan menampilkan tooltip baik saat hover mouse maupun fokus keyboard.
+ * Tombol ekspor CSV penuh (B-10) menggunakan unduhan blob berheader X-API-Key.
+ * Menonaktifkan ekspor data bersih bila dataset belum di-cleaning (menghindari 400 DATASET_NOT_CLEANED).
  */
 const AccessibleCsvExportButton: React.FC<AccessibleCsvExportButtonProps> = ({
   datasetId,
+  datasetName,
+  cleanVersion,
+  hasCleanVersion,
   versionType,
   label,
   tooltipId,
 }) => {
-  const exportUrl = getExportCsvUrl(datasetId, versionType);
-  const isEnabled =
-    BACKEND_CAPABILITIES.B10_FULL_CSV_EXPORT_ENDPOINT && Boolean(exportUrl);
+  const [isDownloading, setIsDownloading] = useState(false);
 
-  if (isEnabled && exportUrl) {
+  const isFeatureEnabled = BACKEND_CAPABILITIES.B10_FULL_CSV_EXPORT_ENDPOINT;
+  const isCleanUnavailable = versionType === 'clean' && !hasCleanVersion;
+  const isEnabled = isFeatureEnabled && !isCleanUnavailable && Boolean(datasetId);
+
+  const disabledReason = !isFeatureEnabled
+    ? 'Fitur ekspor CSV penuh belum tersedia pada server saat ini.'
+    : isCleanUnavailable
+    ? 'Data bersih belum tersedia. Jalankan pembersihan otomatis terlebih dahulu di Tab 2.'
+    : null;
+
+  const handleDownload = async () => {
+    if (!isEnabled || isDownloading) return;
+    setIsDownloading(true);
+    try {
+      const res = await downloadDatasetCsv(datasetId, versionType, {
+        datasetName,
+        cleanVersion,
+      });
+      showToast(
+        `Berkas "${res.filename}" (${formatFileSizeId(res.sizeBytes)}) berhasil diunduh.`,
+        'success'
+      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengunduh berkas CSV dari server.';
+      showToast(msg, 'error');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  if (isEnabled) {
     return (
-      <a
-        href={exportUrl}
-        download
-        className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-sm font-medium rounded-button bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark hover:bg-header-light dark:hover:bg-header-dark transition-colors min-h-control"
+      <button
+        type="button"
+        onClick={handleDownload}
+        disabled={isDownloading}
+        aria-busy={isDownloading}
+        className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-sm font-medium rounded-button bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark hover:bg-header-light dark:hover:bg-header-dark transition-colors min-h-control disabled:opacity-60 cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark"
       >
-        <Download className="w-4 h-4" />
-        <span>{label}</span>
-      </a>
+        {isDownloading ? (
+          <RefreshCw className="w-4 h-4 animate-spin" />
+        ) : (
+          <Download className="w-4 h-4" />
+        )}
+        <span>{isDownloading ? 'Mengunduh...' : label}</span>
+      </button>
     );
   }
 
@@ -89,7 +138,7 @@ const AccessibleCsvExportButton: React.FC<AccessibleCsvExportButtonProps> = ({
         role="tooltip"
         className="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity duration-150 absolute bottom-full right-0 mb-2 px-3 py-1.5 rounded-popover bg-surface-dark text-text-primary-dark border border-border-dark text-xs font-medium whitespace-nowrap z-30 shadow-lg pointer-events-none"
       >
-        Fitur ekspor CSV penuh belum tersedia pada server saat ini.
+        {disabledReason}
       </div>
     </div>
   );
@@ -184,14 +233,67 @@ export const DataStructureTab: React.FC = () => {
     enabled: Boolean(datasetId),
   });
 
-  // Query kamus data kolom permanen di balik saklar B-03
+  // Query kamus data kolom permanen di balik saklar B-03 (HANYA jika sudah di-cleaning -> hindari 400 DATASET_NOT_CLEANED)
   const { data: columnDictionary } = useQuery({
-    queryKey: ['dataset-column-dictionary', datasetId],
+    queryKey: ['dataset-column-dictionary', datasetId, dataset?.versi_bersih],
     queryFn: () => getDatasetColumnDictionary(datasetId),
     enabled:
       Boolean(datasetId) &&
+      hasCleanVersion &&
       BACKEND_CAPABILITIES.B03_COLUMN_DICTIONARY_ENDPOINT,
   });
+
+  // Query daftar katalog untuk melengkapi ukuran file / instansi (B-08) jika GET /datasets/{id} belum menyertakannya
+  const { data: catalogDatasets } = useQuery({
+    queryKey: ['datasets'],
+    queryFn: getDatasets,
+    enabled: BACKEND_CAPABILITIES.B08_CATALOG_EXTENDED_METADATA,
+    staleTime: 1000 * 60,
+  });
+
+  const catalogMeta = useMemo(
+    () => catalogDatasets?.find((d) => String(d.id) === datasetId) || null,
+    [catalogDatasets, datasetId]
+  );
+
+  // State inline edit deskripsi kolom (B-03: PATCH /datasets/{id}/columns, maks. 1000 karakter)
+  const MAX_COL_DESC_LENGTH = 1000;
+  const [editingColName, setEditingColName] = useState<string | null>(null);
+  const [editingColDesc, setEditingColDesc] = useState<string>('');
+  const [colDescError, setColDescError] = useState<string | null>(null);
+
+  const patchColDescMutation = useMutation({
+    mutationFn: (params: { kolom: string; deskripsi: string | null }) =>
+      patchColumnDescription(datasetId, params),
+    onSuccess: async (res) => {
+      await queryClient.invalidateQueries({
+        queryKey: ['dataset-column-dictionary', datasetId],
+      });
+      setEditingColName(null);
+      setEditingColDesc('');
+      setColDescError(null);
+      showToast(`Deskripsi kolom "${res.kolom}" berhasil disimpan.`, 'success');
+    },
+    onError: (err: unknown) => {
+      const apiErr = err as { errorCode?: string; localizedMessage?: string };
+      if (apiErr?.errorCode === 'KOLOM_TIDAK_DITEMUKAN') {
+        setColDescError(
+          'Kolom ini tidak ditemukan lagi pada versi data bersih terbaru. Muat ulang halaman.'
+        );
+      } else {
+        setColDescError(
+          apiErr?.localizedMessage || 'Gagal menyimpan deskripsi kolom.'
+        );
+      }
+    },
+  });
+
+  const canEditColumnDescriptions =
+    BACKEND_CAPABILITIES.B03_COLUMN_DICTIONARY_ENDPOINT &&
+    selectedVersion === 'clean' &&
+    hasCleanVersion &&
+    Array.isArray(columnDictionary) &&
+    columnDictionary.length > 0;
 
   // Profil kolom data mentah (v0) dari cache memori React Query saat baru diunggah
   const cachedRawUploadProfile = queryClient.getQueryData<ColumnProfileItem[]>([
@@ -199,12 +301,23 @@ export const DataStructureTab: React.FC = () => {
     datasetId,
   ]);
 
-  // Baris pratinjau sesuai toggle versi yang dipilih (tanpa mencampur versi)
+  // Baris pratinjau sesuai toggle versi yang dipilih (tanpa mencampur versi; B-04 memisahkan row_index dari kolom data)
   const activePreviewRows = useMemo(() => {
     if (selectedVersion === 'clean') {
-      return cleanPreviewData?.preview || [];
+      return (cleanPreviewData?.rows || []).map((row) => {
+        const { row_index: _ignored, ...rest } = row;
+        return rest;
+      });
     }
     return rawPreviewData?.preview || [];
+  }, [selectedVersion, cleanPreviewData, rawPreviewData]);
+
+  // Nomor baris file asli untuk pratinjau (row_index + 2 dari B-04 pada data bersih)
+  const activePreviewRowNumbers = useMemo(() => {
+    if (selectedVersion === 'clean' && cleanPreviewData?.rows) {
+      return cleanPreviewData.rows.map((r) => r.row_index + 2);
+    }
+    return (rawPreviewData?.preview || []).map((_, idx) => idx + 2);
   }, [selectedVersion, cleanPreviewData, rawPreviewData]);
 
   // Daftar kolom tabel pratinjau
@@ -227,23 +340,35 @@ export const DataStructureTab: React.FC = () => {
    * - Jangan mencampur angka dua versi dalam satu tabel.
    */
   const schemaRows: SchemaRowView[] = useMemo(() => {
-    // 1. Jika saklar B-03 aktif dan endpoint mengembalikan kamus kolom
+    // 1. Jika saklar B-03 aktif, toggle Data Bersih aktif, dan endpoint mengembalikan array profil kolom
     if (
       BACKEND_CAPABILITIES.B03_COLUMN_DICTIONARY_ENDPOINT &&
-      columnDictionary?.kolom
+      selectedVersion === 'clean' &&
+      hasCleanVersion &&
+      Array.isArray(columnDictionary) &&
+      columnDictionary.length > 0
     ) {
-      return columnDictionary.kolom.map((col) => ({
-        kolom: col.kolom,
-        tipe: col.tipe,
-        kosongText: `${formatNumberId(col.kosong, 0)} kosong`,
-        hasMissing: col.kosong > 0,
-        unikText: formatNumberId(col.unik, 0),
-        contohText:
-          col.contoh && col.contoh.length > 0
-            ? col.contoh.slice(0, 3).join(', ')
-            : '-',
-        deskripsiText: col.deskripsi || '-',
-      }));
+      return columnDictionary.map((col) => {
+        const pctLabel =
+          col.persen_kosong !== undefined && col.persen_kosong !== null
+            ? ` (${formatPercentId(col.persen_kosong)})`
+            : '';
+        return {
+          kolom: col.kolom,
+          tipe: col.tipe,
+          kosongText: `${formatNumberId(col.kosong, 0)} kosong${pctLabel}`,
+          hasMissing: col.kosong > 0,
+          unikText: formatNumberId(col.unik, 0),
+          contohText:
+            col.contoh && col.contoh.length > 0
+              ? col.contoh
+                  .slice(0, 3)
+                  .map((v) => formatCellValueId(v, col.kolom))
+                  .join(', ')
+              : '-',
+          deskripsiText: col.deskripsi || '-',
+        };
+      });
     }
 
     // 2. Toggle Data Mentah (v0)
@@ -294,8 +419,11 @@ export const DataStructureTab: React.FC = () => {
       });
     }
 
-    // 3. Toggle Data Bersih Terkini (v{versi})
-    const cleanRows = cleanPreviewData?.preview || [];
+    // 3. Toggle Data Bersih Terkini (v{versi}) - fallback jika B-03 tidak aktif
+    const cleanRows = (cleanPreviewData?.rows || []).map((row) => {
+      const { row_index: _ignored, ...rest } = row;
+      return rest;
+    });
     const colNames = cleanRows.length > 0 ? Object.keys(cleanRows[0]) : [];
     const convertedCols = new Set(cleanReport?.kolom_diubah_ke_numerik || []);
 
@@ -336,6 +464,7 @@ export const DataStructureTab: React.FC = () => {
   }, [
     columnDictionary,
     selectedVersion,
+    hasCleanVersion,
     cachedRawUploadProfile,
     rawPreviewData,
     cleanPreviewData,
@@ -490,11 +619,16 @@ export const DataStructureTab: React.FC = () => {
             </strong>
           </span>
 
-          {/* Ukuran File: tampil '-' sampai B-08 tersedia */}
+          {/* Ukuran File dari metadata katalog B-08 (fallback '-' bila dataset lama / null) */}
           <span className="px-3 py-1.5 rounded-full bg-header-light dark:bg-header-dark border border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark tabular-numbers">
             Ukuran File:{' '}
             <strong className="font-mono text-text-primary-light dark:text-text-primary-dark">
-              -
+              {catalogMeta?.file_size
+                ? catalogMeta.file_size
+                : catalogMeta?.file_size_bytes !== null &&
+                  catalogMeta?.file_size_bytes !== undefined
+                ? formatFileSizeId(catalogMeta.file_size_bytes)
+                : '-'}
             </strong>
           </span>
 
@@ -735,8 +869,106 @@ export const DataStructureTab: React.FC = () => {
                         >
                           {row.contohText}
                         </td>
-                        <td className="py-3.5 px-5 text-sm text-text-secondary-light dark:text-text-secondary-dark">
-                          {row.deskripsiText}
+                        <td className="py-3.5 px-5 text-sm text-text-secondary-light dark:text-text-secondary-dark min-w-[240px]">
+                          {canEditColumnDescriptions &&
+                          editingColName === row.kolom ? (
+                            <div className="space-y-1.5">
+                              <textarea
+                                rows={2}
+                                maxLength={MAX_COL_DESC_LENGTH}
+                                value={editingColDesc}
+                                onChange={(e) => {
+                                  setEditingColDesc(e.target.value);
+                                  setColDescError(null);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    setEditingColName(null);
+                                    setColDescError(null);
+                                  }
+                                }}
+                                aria-label={`Edit deskripsi kolom ${row.kolom}`}
+                                placeholder="Masukkan deskripsi singkat kolom (maks. 1.000 karakter)..."
+                                className="w-full px-2.5 py-1.5 text-sm rounded-input border border-brand-primary-light dark:border-brand-primary-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark"
+                              />
+                              {colDescError && (
+                                <p className="text-xs text-anomaly-danger-text-light dark:text-anomaly-danger-text-dark font-medium">
+                                  {colDescError}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs font-mono tabular-numbers text-text-muted-light dark:text-text-secondary-dark">
+                                  {editingColDesc.trim().length}/{MAX_COL_DESC_LENGTH}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={patchColDescMutation.isPending}
+                                    onClick={() => {
+                                      setEditingColName(null);
+                                      setColDescError(null);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-button text-xs font-medium bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark hover:bg-header-light dark:hover:bg-header-dark min-h-[32px]"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                    <span>Batal</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={patchColDescMutation.isPending}
+                                    onClick={() => {
+                                      const trimmed = editingColDesc.trim();
+                                      if (trimmed.length > MAX_COL_DESC_LENGTH) {
+                                        setColDescError(
+                                          `Deskripsi kolom maksimal ${MAX_COL_DESC_LENGTH} karakter.`
+                                        );
+                                        return;
+                                      }
+                                      patchColDescMutation.mutate({
+                                        kolom: row.kolom,
+                                        deskripsi: trimmed || null,
+                                      });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-button text-xs font-semibold bg-brand-primary-light text-white dark:bg-brand-cyan dark:text-canvas-dark hover:opacity-90 disabled:opacity-50 min-h-[32px]"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>
+                                      {patchColDescMutation.isPending
+                                        ? 'Menyimpan...'
+                                        : 'Simpan'}
+                                    </span>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="leading-relaxed">
+                                {row.deskripsiText}
+                              </span>
+                              {canEditColumnDescriptions && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingColName(row.kolom);
+                                    setEditingColDesc(
+                                      row.deskripsiText === '-'
+                                        ? ''
+                                        : row.deskripsiText
+                                    );
+                                    setColDescError(null);
+                                  }}
+                                  aria-label={`Ubah deskripsi kolom ${row.kolom}`}
+                                  title="Ubah deskripsi kolom"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-button text-xs font-medium text-brand-primary-light dark:text-brand-primary-dark hover:bg-header-light dark:hover:bg-header-dark flex-shrink-0 focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <span>Edit</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -778,6 +1010,9 @@ export const DataStructureTab: React.FC = () => {
 
               <AccessibleCsvExportButton
                 datasetId={datasetId}
+                datasetName={dataset?.nama}
+                cleanVersion={dataset?.versi_bersih}
+                hasCleanVersion={hasCleanVersion}
                 versionType={selectedVersion}
                 label="Ekspor CSV Cepat"
                 tooltipId="tooltip-ekspor-csv-cepat"
@@ -831,8 +1066,11 @@ export const DataStructureTab: React.FC = () => {
                       key={idx}
                       className="hover:bg-canvas-light dark:hover:bg-canvas-dark/50 transition-colors"
                     >
-                      <td className="py-2.5 px-4 text-center text-sm text-text-secondary-light dark:text-text-secondary-dark">
-                        {idx + 1}
+                      <td
+                        className="py-2.5 px-4 text-center text-sm text-text-secondary-light dark:text-text-secondary-dark"
+                        title={`Nomor baris pada berkas asli: #${activePreviewRowNumbers[idx]}`}
+                      >
+                        #{activePreviewRowNumbers[idx]}
                       </td>
                       {previewColumnNames.map((col) => (
                         <td
@@ -897,6 +1135,9 @@ export const DataStructureTab: React.FC = () => {
         <div className="flex flex-wrap items-center gap-3">
           <AccessibleCsvExportButton
             datasetId={datasetId}
+            datasetName={dataset?.nama}
+            cleanVersion={dataset?.versi_bersih}
+            hasCleanVersion={hasCleanVersion}
             versionType="raw"
             label="Unduh Data Mentah (v0)"
             tooltipId="tooltip-unduh-data-mentah"

@@ -51,17 +51,18 @@ export const HomePage: React.FC = () => {
     'Gagal memuat ringkasan beranda dari server backend.';
 
   const showCompletenessCard =
-    BACKEND_CAPABILITIES.B09_GLOBAL_COMPLETENESS_METRIC &&
-    summary?.rata_rata_kelengkapan_persen !== null &&
-    summary?.rata_rata_kelengkapan_persen !== undefined;
+    BACKEND_CAPABILITIES.B09_GLOBAL_COMPLETENESS_METRIC;
 
-  const totalDataset = summary?.jumlah_dataset || 0;
-  const uploadedCount = summary?.per_status.uploaded || 0;
-  const cleanedCount = summary?.per_status.cleaned || 0;
-  const forecastedCount = summary?.per_status.forecasted || 0;
-  const pendingAnomalies = summary?.anomali_pending || 0;
-  const datasetsWithPending = summary?.dataset_dengan_pending || 0;
-  const topPendingDataset = summary?.pending_teratas?.[0];
+  const totalDataset = summary?.total_datasets || 0;
+  const uploadedCount = summary?.status_counts.uploaded || 0;
+  const cleanedCount = summary?.status_counts.cleaned || 0;
+  const forecastedCount = summary?.status_counts.forecasted || 0;
+  const pendingAnomalies = summary?.total_anomalies_pending || 0;
+  const topPendingList = summary?.top_pending_anomalies || [];
+  const topPendingDataset = topPendingList[0];
+  const lastSyncFormatted = summary?.last_sync_timestamp
+    ? formatDateTimeId(summary.last_sync_timestamp)
+    : null;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -78,8 +79,14 @@ export const HomePage: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-card bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-xs text-text-secondary-light dark:text-text-secondary-dark">
-            <CheckCircle2 className="w-4 h-4 text-anomaly-success-text-light dark:text-anomaly-success-text-dark" />
-            <span>{isFetching ? 'Menyegarkan data...' : 'Data terkini'}</span>
+            <CheckCircle2 className="w-4 h-4 text-anomaly-success-text-light dark:text-anomaly-success-text-dark flex-shrink-0" />
+            <span>
+              {isFetching
+                ? 'Menyegarkan data...'
+                : lastSyncFormatted && lastSyncFormatted !== '-'
+                ? `Data terkini • ${lastSyncFormatted}`
+                : 'Data terkini'}
+            </span>
           </div>
           <Button
             variant="secondary"
@@ -209,13 +216,13 @@ export const HomePage: React.FC = () => {
             </div>
             <p className="text-xs text-text-muted-light dark:text-text-secondary-dark mt-1">
               {pendingAnomalies > 0
-                ? `Tersebar di ${formatNumberId(datasetsWithPending, 0)} dataset`
+                ? `${formatNumberId(topPendingList.length, 0)} dataset prioritas teratas`
                 : 'Tidak ada anomali berstatus pending'}
             </p>
           </div>
         </div>
 
-        {/* Kartu 4: Rata-rata Kelengkapan Data (Hanya tampil jika B-09 aktif & data tersedia) */}
+        {/* Kartu 4: Rata-rata Kelengkapan Data (Tampil jika B-09 aktif; tampil '-' bila null) */}
         {showCompletenessCard && (
           <div className="p-5 rounded-card bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark flex flex-col justify-between space-y-4">
             <div className="flex items-center justify-between">
@@ -228,10 +235,15 @@ export const HomePage: React.FC = () => {
             </div>
             <div>
               <div className="text-3xl font-bold tabular-numbers text-text-primary-light dark:text-text-primary-dark">
-                {formatPercentId(summary?.rata_rata_kelengkapan_persen)}
+                {isLoading
+                  ? '-'
+                  : formatPercentId(summary?.rata_rata_kelengkapan_persen)}
               </div>
               <p className="text-xs text-text-muted-light dark:text-text-secondary-dark mt-1">
-                Skor kelengkapan agregat seluruh dataset bersih
+                {summary?.rata_rata_kelengkapan_persen !== null &&
+                summary?.rata_rata_kelengkapan_persen !== undefined
+                  ? 'Skor kelengkapan agregat seluruh dataset bersih'
+                  : 'Belum ada dataset yang melalui pembersihan'}
               </p>
             </div>
           </div>
@@ -255,11 +267,7 @@ export const HomePage: React.FC = () => {
                   <strong className="tabular-numbers font-bold">
                     {formatNumberId(pendingAnomalies, 0)} anomali belum diverifikasi
                   </strong>{' '}
-                  pada{' '}
-                  <strong className="tabular-numbers font-bold">
-                    {formatNumberId(datasetsWithPending, 0)} dataset
-                  </strong>
-                  . Tinjau dan perbaiki sel anomali untuk memastikan integritas dan akurasi model peramalan statistik.
+                  yang memerlukan penelaahan. Tinjau dan perbaiki sel anomali untuk memastikan integritas dan akurasi model peramalan statistik.
                 </>
               ) : totalDataset === 0 ? (
                 'Belum ada dataset terdaftar di sistem. Unggah dataset pertama Anda untuk memulai pemeriksaan skema dan kurasi anomali.'
@@ -355,7 +363,7 @@ export const HomePage: React.FC = () => {
             <div className="p-10 text-center text-sm text-text-muted-light dark:text-text-secondary-dark">
               Memuat daftar prioritas anomali...
             </div>
-          ) : !summary?.pending_teratas || summary.pending_teratas.length === 0 ? (
+          ) : topPendingList.length === 0 ? (
             <div className="p-10 text-center space-y-3">
               <div className="w-10 h-10 rounded-full bg-anomaly-success-bg-light dark:bg-anomaly-success-bg-dark text-anomaly-success-text-light dark:text-anomaly-success-text-dark mx-auto flex items-center justify-center">
                 <CheckCircle2 className="w-5 h-5" />
@@ -381,12 +389,12 @@ export const HomePage: React.FC = () => {
                     <th scope="col" className="py-3.5 px-4">Jenis Data</th>
                     <th scope="col" className="py-3.5 px-4">Status Pemrosesan</th>
                     <th scope="col" className="py-3.5 px-4">Jumlah Anomali Pending</th>
-                    <th scope="col" className="py-3.5 px-4">Tanggal Unggah</th>
+                    <th scope="col" className="py-3.5 px-4">Pembaruan Terakhir</th>
                     <th scope="col" className="py-3.5 px-5 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-light dark:divide-border-dark text-sm">
-                  {summary.pending_teratas.map((item) => (
+                  {topPendingList.map((item) => (
                     <tr
                       key={item.dataset_id}
                       className="hover:bg-canvas-light dark:hover:bg-canvas-dark/50 transition-colors"
@@ -395,14 +403,14 @@ export const HomePage: React.FC = () => {
                         <div className="flex items-center gap-2">
                           <Database className="w-4 h-4 text-brand-primary-light dark:text-brand-primary-dark flex-shrink-0" />
                           <span className="font-mono font-semibold text-text-primary-light dark:text-text-primary-dark">
-                            {item.nama}
+                            {item.dataset_nama}
                           </span>
-                          <FormatFileBadge namaDataset={item.nama} />
+                          <FormatFileBadge namaDataset={item.dataset_nama} />
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-header-light dark:bg-header-dark text-text-secondary-light dark:text-text-secondary-dark">
-                          {item.jenis ? normalizeJenisLabel(item.jenis) : '-'}
+                          {item.jenis_data ? normalizeJenisLabel(item.jenis_data) : '-'}
                         </span>
                       </td>
                       <td className="py-3.5 px-4">
@@ -417,11 +425,11 @@ export const HomePage: React.FC = () => {
                       <td className="py-3.5 px-4">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold tabular-numbers bg-anomaly-warning-bg-light dark:bg-anomaly-warning-bg-dark text-anomaly-warning-text-light dark:text-anomaly-warning-text-dark">
                           <AlertTriangle className="w-3.5 h-3.5" />
-                          <span>{formatNumberId(item.pending, 0)} Anomali</span>
+                          <span>{formatNumberId(item.pending_count, 0)} Anomali</span>
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-xs font-mono text-text-secondary-light dark:text-text-secondary-dark">
-                        {formatDateTimeId(item.uploaded_at)}
+                      <td className="py-3.5 px-4 text-xs font-mono text-text-secondary-light dark:text-text-secondary-dark whitespace-nowrap">
+                        {formatDateTimeId(item.updated_at)}
                       </td>
                       <td className="py-3.5 px-5 text-right">
                         <Button
@@ -444,7 +452,7 @@ export const HomePage: React.FC = () => {
 
           <div className="px-5 py-3 bg-header-light/40 dark:bg-header-dark/40 border-t border-border-light dark:border-border-dark flex items-center justify-between text-xs text-text-muted-light dark:text-text-secondary-dark">
             <span className="tabular-numbers">
-              Menampilkan {formatNumberId(summary?.pending_teratas?.length || 0, 0)}{' '}
+              Menampilkan {formatNumberId(topPendingList.length, 0)}{' '}
               dari {formatNumberId(totalDataset, 0)} dataset terdaftar dalam katalog
             </span>
           </div>

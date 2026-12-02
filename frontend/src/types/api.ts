@@ -7,10 +7,17 @@ export interface HealthResponse {
 }
 
 export interface ApiErrorDetail {
-  detail?: string;
   error_code?: string;
-  field?: string;
+  message?: string;
+  detail?: string;
+  field?: string | null;
   timestamp?: string;
+}
+
+export interface LocalizedApiError extends Error {
+  localizedMessage?: string;
+  errorCode?: string;
+  errorField?: string | null;
 }
 
 export interface ActorHeaders {

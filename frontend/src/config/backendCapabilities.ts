@@ -21,7 +21,7 @@ export const BACKEND_CAPABILITIES = {
    * - Perilaku saat false: Beranda menyusun metrik dari `GET /datasets` + `GET /datasets/{id}`
    *   secara paralel terbatas (maksimal 5 request sekaligus).
    */
-  B01_RINGKASAN_ENDPOINT: false,
+  B01_RINGKASAN_ENDPOINT: true,
 
   /**
    * B-02: Saluran Pembaruan Real-Time (WebSocket atau Server-Sent Events)
@@ -64,7 +64,7 @@ export const BACKEND_CAPABILITIES = {
    *   - Pada toggle Data Bersih (v{versi}): memakai `kosong_per_kolom` dari `clean-report` dan
    *     sampel dari `clean-preview`, serta "-" untuk nilai unik dan kolom Deskripsi.
    */
-  B03_COLUMN_DICTIONARY_ENDPOINT: false,
+  B03_COLUMN_DICTIONARY_ENDPOINT: true,
 
   /**
    * B-04: Penyertaan Field `row_index` Eksplisit pada Preview Data Bersih
@@ -81,7 +81,7 @@ export const BACKEND_CAPABILITIES = {
    *   (`rowIndexMapper.ts`). Jika ada satu saja anomali yang tidak lulus uji silang nilai sel atau ambigu,
    *   tampilan otomatis beralih ke "Mode Daftar Anomali" agar tidak pernah mewarnai atau mengedit baris yang salah.
    */
-  B04_CLEAN_PREVIEW_ROW_INDEX: false,
+  B04_CLEAN_PREVIEW_ROW_INDEX: true,
 
   /**
    * B-05: Endpoint Grid Data Terpadu dengan Penanda Anomali per Sel
@@ -114,7 +114,7 @@ export const BACKEND_CAPABILITIES = {
    *   `GET /datasets/{id}/anomalies/items`, dan `GET /datasets/{id}/edits` dengan verifikasi
    *   keselamatan pengenal baris di sisi klien.
    */
-  B05_UNIFIED_DATA_REVIEW_ENDPOINT: false,
+  B05_UNIFIED_DATA_REVIEW_ENDPOINT: true,
 
   /**
    * B-06: Rincian Isi Baris Aktual pada Respons Diff Apply Review
@@ -144,7 +144,7 @@ export const BACKEND_CAPABILITIES = {
    *   baris (`rowIndexMapper`) berstatus valid (`isValid === true`) dan `row_index` terkait
    *   terverifikasi di dalam pratinjau data bersih.
    */
-  B06_APPLY_REVIEW_DIFF_ROWS: false,
+  B06_APPLY_REVIEW_DIFF_ROWS: true,
 
   /**
    * B-07: Endpoint Agregasi Hierarki & Matriks 2D untuk Galeri Diagram (Fase 5)
@@ -183,7 +183,7 @@ export const BACKEND_CAPABILITIES = {
    *   (Circle Packing), dan Hierarchy Sunburst ditampilkan di bagian bawah galeri dalam keadaan
    *   nonaktif dengan keterangan "Menunggu dukungan backend (B-07)" tanpa memalsukan data.
    */
-  B07_HIERARCHY_MATRIX_ANALYSIS_ENDPOINT: false,
+  B07_HIERARCHY_MATRIX_ANALYSIS_ENDPOINT: true,
 
   /**
    * B-08: Perluasan Metadata Katalog Dataset (`GET /datasets`)
@@ -209,7 +209,7 @@ export const BACKEND_CAPABILITIES = {
    *     dan "-" untuk status lainnya (tanpa memanggil GET /datasets/{id} per baris).
    *   - Badge format berkas diambil dari ekstensi `nama` hanya jika ada; disembunyikan jika tidak ada.
    */
-  B08_CATALOG_EXTENDED_METADATA: false,
+  B08_CATALOG_EXTENDED_METADATA: true,
 
   /**
    * B-09: Metrik Rata-rata Kelengkapan Global & Histori Pembaruan pada `GET /ringkasan`
@@ -224,7 +224,7 @@ export const BACKEND_CAPABILITIES = {
    * - Perilaku saat false: Kartu ke-4 ("Rata-rata Kelengkapan Data") di Beranda disembunyikan;
    *   hanya 3 kartu inti F-01 yang ditampilkan.
    */
-  B09_GLOBAL_COMPLETENESS_METRIC: false,
+  B09_GLOBAL_COMPLETENESS_METRIC: true,
 
   /**
    * B-10: Endpoint Ekspor CSV Penuh untuk Data Mentah dan Data Bersih
@@ -237,7 +237,7 @@ export const BACKEND_CAPABILITIES = {
    *   ditampilkan dalam keadaan nonaktif (`aria-disabled="true"`) disertai tooltip aksesibel
    *   saat hover dan fokus keyboard.
    */
-  B10_FULL_CSV_EXPORT_ENDPOINT: false,
+  B10_FULL_CSV_EXPORT_ENDPOINT: true,
 
   /**
    * B-12: Format Terstandar untuk Respon Error HTTP
@@ -252,7 +252,7 @@ export const BACKEND_CAPABILITIES = {
    * - Perilaku saat false: Interseptor `apiClient` membaca `error.response.data?.detail` dan
    *   memetakan kode status HTTP (400, 401, 403, 404, 409, 422, 500) ke pesan Bahasa Indonesia.
    */
-  B12_STANDARD_ERROR_FORMAT: false,
+  B12_STANDARD_ERROR_FORMAT: true,
 
   /**
    * B-13: Penanda Versi Data Bersih Eksplisit pada Hasil Peramalan Tersimpan (Fase 6)

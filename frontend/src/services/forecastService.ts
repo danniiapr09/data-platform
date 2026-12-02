@@ -1,4 +1,5 @@
-import { apiClient } from './apiClient';
+import { apiClient, resolveStandardErrorMessage } from './apiClient';
+import { ApiErrorDetail } from '@/types/api';
 import {
   BlobDownloadResult,
   ForecastPostResponse,
@@ -154,18 +155,37 @@ export async function extractBlobErrorMessage(
   const status = axiosErr.response.status;
   const data = axiosErr.response.data;
 
-  // Jika body error berupa Blob, baca teksnya dan parse JSON detail dari backend
+  // Jika body error berupa Blob, baca teksnya dan parse JSON terstandar (B-12) atau detail lama dari backend
   if (typeof Blob !== 'undefined' && data instanceof Blob) {
     try {
       const text = await data.text();
       if (text && text.trim()) {
         try {
-          const parsed = JSON.parse(text) as { detail?: unknown };
-          if (typeof parsed?.detail === 'string' && parsed.detail.trim()) {
-            return parsed.detail.trim();
+          const parsed = JSON.parse(text) as ApiErrorDetail & {
+            detail?: unknown;
+          };
+          if (
+            typeof parsed?.error_code === 'string' ||
+            typeof parsed?.message === 'string' ||
+            typeof parsed?.detail === 'string'
+          ) {
+            const resolved = resolveStandardErrorMessage(
+              {
+                error_code: parsed.error_code,
+                message: parsed.message,
+                detail:
+                  typeof parsed.detail === 'string' ? parsed.detail : undefined,
+                field: parsed.field,
+                timestamp: parsed.timestamp,
+              },
+              status
+            );
+            if (resolved.message) {
+              return resolved.message;
+            }
           }
           if (Array.isArray(parsed?.detail)) {
-            return 'Parameter permintaan tidak valid (422). Silakan periksa kembali nilai input.';
+            return 'Parameter permintaan tidak valid. Silakan periksa kembali nilai input.';
           }
         } catch {
           // Jika bukan JSON tetapi teks pendek dari server
@@ -177,13 +197,14 @@ export async function extractBlobErrorMessage(
     } catch {
       // Lanjut ke fallback status HTTP di bawah
     }
-  } else if (
-    data &&
-    typeof data === 'object' &&
-    'detail' in data &&
-    typeof (data as { detail?: unknown }).detail === 'string'
-  ) {
-    return String((data as { detail: string }).detail);
+  } else if (data && typeof data === 'object') {
+    const resolved = resolveStandardErrorMessage(
+      data as ApiErrorDetail,
+      status
+    );
+    if (resolved.message) {
+      return resolved.message;
+    }
   }
 
   if (status === 401) {
@@ -205,7 +226,7 @@ export async function extractBlobErrorMessage(
 /**
  * Memicu penyimpanan Blob di browser dan membebaskan Object URL setelah selesai.
  */
-function triggerBrowserBlobSave(blob: Blob, filename: string): void {
+export function triggerBrowserBlobSave(blob: Blob, filename: string): void {
   const objectUrl = URL.createObjectURL(blob);
   try {
     const anchor = document.createElement('a');

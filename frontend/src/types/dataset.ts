@@ -11,20 +11,39 @@ export type AnomalyReviewActionStatus = 'diterima' | 'ditolak' | 'pending';
 
 export type AnomalyGroupBy = 'jenis' | 'kolom' | 'status' | 'data';
 
-/** Item dari GET /datasets */
+/** Dimensi dataset dari GET /datasets (B-08) */
+export interface DatasetDimensions {
+  total_baris: number;
+  total_kolom: number | null;
+}
+
+/** Item dari GET /datasets (termasuk metadata katalog B-08) */
 export interface DatasetListItem {
   id: number;
   nama: string;
   jenis: string;
   status: DatasetProcessingStatus;
   uploaded_at: string;
-  // Field perluasan di balik saklar B-08 (belum diverifikasi dengan backend)
-  format?: string;
-  file_size_bytes?: number;
+  file_size?: string | null;
+  file_size_bytes?: number | null;
   sheet_name?: string | null;
-  jumlah_baris?: number;
-  jumlah_kolom?: number;
+  instansi_pengelola?: string | null;
+  deskripsi?: string | null;
+  dimensi?: DatasetDimensions | null;
   anomali_pending?: number;
+}
+
+/** Payload untuk PATCH /datasets/{id}/meta (B-08) */
+export interface DatasetMetaUpdatePayload {
+  instansi_pengelola?: string | null;
+  deskripsi?: string | null;
+}
+
+/** Respons dari PATCH /datasets/{id}/meta (B-08) */
+export interface DatasetMetaUpdateResponse {
+  dataset_id: number;
+  instansi_pengelola: string | null;
+  deskripsi: string | null;
 }
 
 /** Detail dari GET /datasets/{id} */
@@ -44,14 +63,29 @@ export interface DatasetDetail {
   cleaning_ulang_butuh_konfirmasi: boolean;
 }
 
-/** Profil tiap kolom dari POST /datasets/upload (atau GET /datasets/{id}/columns pada B-03) */
+/** Profil tiap kolom dari POST /datasets/upload atau GET /datasets/{id}/columns (B-03) */
 export interface ColumnProfileItem {
   kolom: string;
   tipe: string;
   kosong: number;
+  persen_kosong?: number;
   unik: number;
-  contoh: string[];
+  contoh: Array<string | number | boolean | null>;
   deskripsi?: string | null;
+  is_numeric?: boolean;
+  is_time?: boolean;
+}
+
+/** Payload untuk PATCH /datasets/{id}/columns (B-03) */
+export interface PatchColumnDescriptionPayload {
+  kolom: string;
+  deskripsi: string | null;
+}
+
+/** Respons dari PATCH /datasets/{id}/columns (B-03) */
+export interface PatchColumnDescriptionResponse {
+  kolom: string;
+  deskripsi: string | null;
 }
 
 /** Respons dari POST /datasets/upload */
@@ -72,13 +106,17 @@ export interface DatasetPreviewResponse {
   preview: Array<Record<string, unknown>>;
 }
 
-/** Respons dari GET /datasets/{id}/clean-preview */
+/** Baris pratinjau data bersih dengan row_index eksplisit (B-04) */
+export type CleanPreviewRowItem = Record<string, unknown> & {
+  row_index: number;
+};
+
+/** Respons dari GET /datasets/{id}/clean-preview (B-04) */
 export interface CleanPreviewResponse {
   dataset_id: number;
-  versi: number;
-  preview: Array<Record<string, unknown>>;
-  // Field opsional di balik saklar B-04 ketika backend menyertakan row_index eksplisit
-  row_indices?: number[];
+  version: number;
+  total_rows: number;
+  rows: CleanPreviewRowItem[];
 }
 
 /** Respons dari GET /datasets/{id}/clean-report */
@@ -234,21 +272,45 @@ export interface DataEditsListResponse {
   data: DataEditHistoryItem[];
 }
 
-/** Respons dari usulan endpoint terpadu GET /datasets/{id}/data-review (B-05) */
-export interface UnifiedDataReviewRow {
-  row_index: number;
-  baris_di_file_asli: number;
-  data: Record<string, unknown>;
-  anomali: Record<string, AnomalyItem>;
+/** Penanda anomali per sel pada GET /datasets/{id}/datareview (B-05) */
+export interface DataReviewCellAnomaly {
+  id: number;
+  /** Sementara selalu null dari backend; gunakan `pesan` untuk keterangan anomali */
+  jenis: string | null;
+  status: AnomalyStatus;
+  pesan: string;
 }
 
+/** Sel individual pada GET /datasets/{id}/datareview (B-05) */
+export interface DataReviewCell {
+  value: unknown;
+  anomaly: DataReviewCellAnomaly | null;
+}
+
+/** Baris data pada GET /datasets/{id}/datareview (B-05) */
+export interface UnifiedDataReviewRow {
+  row_index: number;
+  cells: Record<string, DataReviewCell>;
+}
+
+export type DataReviewAnomalyFilter =
+  | 'all'
+  | 'any'
+  | 'pending'
+  | 'diterima'
+  | 'ditolak'
+  | 'diperbaiki';
+
+/** Respons dari GET /datasets/{id}/datareview (B-05) */
 export interface UnifiedDataReviewResponse {
   dataset_id: number;
-  versi: number;
-  total_baris: number;
+  version: number;
+  page: number;
   limit: number;
-  offset: number;
-  rows: UnifiedDataReviewRow[];
+  total_rows: number;
+  total_pages: number;
+  columns: string[];
+  data: UnifiedDataReviewRow[];
 }
 
 /** Item dari GET /datasets/{id}/history */
@@ -258,38 +320,33 @@ export interface HistoryLogItem {
   waktu: string;
 }
 
-/** Item dataset anomali pending teratas untuk tabel Beranda (F-02) */
+/** Item dataset anomali pending teratas untuk tabel Beranda (B-01 / F-02) */
 export interface DashboardTopPendingItem {
   dataset_id: number;
-  nama: string;
-  jenis?: string;
+  dataset_nama: string;
+  jenis_data?: string | null;
   status?: DatasetProcessingStatus;
-  uploaded_at?: string;
-  pending: number;
+  pending_count: number;
+  updated_at?: string | null;
 }
 
-/** Struktur data ringkasan Beranda (F-01 & F-02) */
+/** Struktur data ringkasan Beranda (B-01 & B-09: GET /ringkasan) */
 export interface DashboardSummaryData {
-  jumlah_dataset: number;
-  per_status: {
+  total_datasets: number;
+  status_counts: {
     uploaded: number;
     cleaned: number;
     forecasted: number;
   };
-  anomali_pending: number;
-  dataset_dengan_pending: number;
-  pending_teratas: DashboardTopPendingItem[];
-  // Field perluasan di balik saklar B-09
-  rata_rata_kelengkapan_persen?: number | null;
-  terakhir_diperbarui?: string | null;
+  total_anomalies_pending: number;
+  rata_rata_kelengkapan?: number | null;
+  rata_rata_kelengkapan_persen: number | null;
+  last_sync_timestamp: string | null;
+  top_pending_anomalies: DashboardTopPendingItem[];
 }
 
-/** Respons dari usulan endpoint GET /datasets/{id}/columns (B-03) */
-export interface ColumnDictionaryResponse {
-  dataset_id: number;
-  versi: number;
-  kolom: ColumnProfileItem[];
-}
+/** Respons dari GET /datasets/{id}/columns (B-03: array profil kolom langsung) */
+export type ColumnDictionaryResponse = ColumnProfileItem[];
 
 /** Rincian baris yang akan/telah dibuang pada respons POST /datasets/{id}/apply-review */
 export interface ApplyReviewDroppedRowDetail {
@@ -301,9 +358,16 @@ export interface ApplyReviewDroppedRowDetail {
   row_json?: Record<string, unknown>;
 }
 
+/** Item sampel baris yang akan dibuang pada B-06 (POST /datasets/{id}/apply-review?preview=true) */
+export type ApplyReviewRejectedRowSample = Record<string, unknown> & {
+  row_index: number;
+  alasan_dibuang?: string;
+};
+
 /** Respons dari POST /datasets/{id}/apply-review (?preview=true maupun ?preview=false) */
 export interface ApplyReviewResponse {
   dataset_id: number;
+  status?: 'preview' | 'applied';
   preview: boolean;
   versi_lama: number;
   versi_baru: number | null;
@@ -313,11 +377,12 @@ export interface ApplyReviewResponse {
   anomali_ditolak_diterapkan: number;
   anomali_pending: number;
   diterapkan_oleh: string;
+  rejected_rows_sample?: ApplyReviewRejectedRowSample[];
   detail_baris_dibuang: ApplyReviewDroppedRowDetail[];
   detail_terpotong: boolean;
   peringatan: string[];
   deskripsi: string;
-  // Field opsional di balik saklar B-06 jika backend mengembalikan array rows terpisah
+  // Field kompatibilitas opsional
   rows?: Array<{
     row_index: number;
     baris_di_file_asli?: number;

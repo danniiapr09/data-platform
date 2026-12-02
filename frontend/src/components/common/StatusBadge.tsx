@@ -87,6 +87,9 @@ export const DataTypeBadge: React.FC<DataTypeBadgeProps> = ({ rawType }) => {
   } else if (typeLabel === 'date') {
     colorClass =
       'bg-anomaly-warning-bg-light dark:bg-anomaly-warning-bg-dark text-anomaly-warning-text-light dark:text-anomaly-warning-text-dark border-anomaly-warning-text-light/20';
+  } else if (typeLabel === 'boolean') {
+    colorClass =
+      'bg-brand-cyan/15 text-brand-primary-light dark:text-brand-primary-dark border-brand-cyan/30';
   }
 
   return (

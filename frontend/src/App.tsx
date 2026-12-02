@@ -36,7 +36,7 @@ const TabSuspenseFallback: React.FC<{ label: string }> = ({ label }) => (
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      refetchOnWindowFocus: false,
+      refetchOnWindowFocus: true,
       staleTime: 1000 * 30, // 30 detik
       retry: 1,
     },

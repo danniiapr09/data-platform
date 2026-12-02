@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { hierarchy as d3Hierarchy, pack as d3Pack } from 'd3-hierarchy';
 import {
   BarChart,
   Bar,
@@ -45,6 +46,8 @@ import {
   AggregationFunction,
   CompareCategoryItem,
   EdaTrendPoint,
+  HierarchyNodeItem,
+  MatrixHierarchyAggregation,
 } from '@/types/analytics';
 import { formatNumberId, formatPercentId } from '@/utils/formatters';
 
@@ -1971,16 +1974,45 @@ export interface B07GalleryCardsSectionProps {
 }
 
 /**
- * Tiga Kartu Galeri di Balik Saklar B-07 (Penyesuaian Wajib Jawaban #2):
- * - 4. Heatmap Matriks 2D (Kategori A × Kategori B)
- * - 7. Hierarchy Bubbles (Circle Packing)
- * - 8. Hierarchy Sunburst
+ * Tiga Kartu Galeri B-07 (Bagian Bawah Galeri):
+ * - 4. Heatmap Matriks 2D (Kategori A × Kategori B) via GET /datasets/{id}/analysis/matrix
+ * - 7. Hierarchy Bubbles (Circle Packing) via d3-hierarchy + GET /datasets/{id}/analysis/hierarchy
+ * - 8. Hierarchy Sunburst via Recharts SunburstChart + GET /datasets/{id}/analysis/hierarchy
  *
- * Saat `B07_HIERARCHY_MATRIX_ANALYSIS_ENDPOINT === false` (default):
- * Ketiga kartu diletakkan di bagian bawah galeri dalam keadaan nonaktif dengan keterangan
- * "Menunggu dukungan backend (B-07)" tanpa memanggil atau memalsukan data.
- * Jalur aktifnya disiapkan di balik saklar B-07.
+ * Pembatasan sesuai kontrak backend:
+ * - Circle Packing & Sunburst hanya aktif jika agregasi adalah `sum` atau `count`
+ *   (penjumlahan daun ke induk via d3.hierarchy().sum() tidak bermakna untuk mean/median/min/max).
+ * - Sel `null` pada matriks ditampilkan netral `-`; label `(kosong)` tampil apa adanya.
+ * - Error 422 (mis. MATRIX_TOO_LARGE > 50.000 sel) ditangani ramah secara lokal per kartu.
  */
+const HIERARCHY_TOKEN_COLORS = [
+  'var(--color-brand-primary)',
+  'var(--color-brand-cyan)',
+  'var(--color-brand-violet)',
+];
+
+function assignSunburstColors(
+  node: HierarchyNodeItem,
+  depth = 0,
+  branchIdx = 0
+): HierarchyNodeItem {
+  const fill =
+    depth === 0
+      ? 'var(--color-brand-primary)'
+      : HIERARCHY_TOKEN_COLORS[branchIdx % HIERARCHY_TOKEN_COLORS.length];
+
+  if (!node.children || node.children.length === 0) {
+    return { ...node, fill };
+  }
+  return {
+    ...node,
+    fill,
+    children: node.children.map((child, idx) =>
+      assignSunburstColors(child, depth + 1, depth === 0 ? idx : branchIdx)
+    ),
+  };
+}
+
 export const B07GalleryCardsSection: React.FC<B07GalleryCardsSectionProps> = ({
   datasetId,
   datasetName,
@@ -1992,62 +2024,413 @@ export const B07GalleryCardsSection: React.FC<B07GalleryCardsSectionProps> = ({
   const isB07Enabled =
     BACKEND_CAPABILITIES.B07_HIERARCHY_MATRIX_ANALYSIS_ENDPOINT;
 
-  const catA = selectedCategories[0] || 'kategori_1';
-  const catB = selectedCategories[1] || 'kategori_2';
-  const metric = primaryNumeric || 'indikator';
+  const [isMatrixFullscreen, setIsMatrixFullscreen] = useState(false);
+  const [isPackFullscreen, setIsPackFullscreen] = useState(false);
+  const [isSunburstFullscreen, setIsSunburstFullscreen] = useState(false);
+  const [hierarchyAggMode, setHierarchyAggMode] = useState<'active' | 'count'>(
+    'active'
+  );
 
-  // Jalur aktif B-07 (hanya berjalan jika B07_HIERARCHY_MATRIX_ANALYSIS_ENDPOINT === true)
-  const { data: matrix2dData, isLoading: isMatrixLoading } = useQuery({
+  const uniqueCategories = useMemo(
+    () => Array.from(new Set(selectedCategories)).slice(0, 4),
+    [selectedCategories]
+  );
+
+  const catA = uniqueCategories[0] || '';
+  const catB = uniqueCategories[1] || '';
+  const hasTwoDistinctCategories =
+    uniqueCategories.length >= 2 && catA !== catB;
+  const hasMatrixRequirements =
+    hasTwoDistinctCategories && Boolean(primaryNumeric);
+
+  const effectiveHierarchyAgg: MatrixHierarchyAggregation =
+    hierarchyAggMode === 'count' ? 'count' : aggregation;
+  const isHierarchyAggValid =
+    effectiveHierarchyAgg === 'sum' || effectiveHierarchyAgg === 'count';
+  const hasHierarchyRequirements =
+    uniqueCategories.length >= 1 &&
+    (effectiveHierarchyAgg === 'count' || Boolean(primaryNumeric)) &&
+    isHierarchyAggValid;
+
+  // Query 1: GET /datasets/{id}/analysis/matrix
+  const {
+    data: matrix2dData,
+    isLoading: isMatrixLoading,
+    isFetching: isMatrixFetching,
+    error: matrixError,
+    refetch: refetchMatrix,
+  } = useQuery({
     queryKey: [
       'dataset-b07-matrix',
       datasetId,
       cleanVersion,
       catA,
       catB,
-      metric,
+      primaryNumeric,
       aggregation,
     ],
     queryFn: ({ signal }) =>
       getMatrix2DAnalysis(
         datasetId,
         {
-          baris: catA,
-          kolom: catB,
-          nilai: metric,
+          row: catA,
+          col: catB,
+          metric: primaryNumeric,
           agg: aggregation,
         },
         signal
       ),
-    enabled:
-      isB07Enabled &&
-      selectedCategories.length >= 2 &&
-      Boolean(primaryNumeric),
+    enabled: isB07Enabled && hasMatrixRequirements,
+    placeholderData: keepPreviousData,
   });
 
-  const { data: hierarchyData, isLoading: isHierarchyLoading } = useQuery({
+  // Query 2: GET /datasets/{id}/analysis/hierarchy (dibagikan untuk Circle Packing & Sunburst)
+  const {
+    data: hierarchyData,
+    isLoading: isHierarchyLoading,
+    isFetching: isHierarchyFetching,
+    error: hierarchyError,
+    refetch: refetchHierarchy,
+  } = useQuery({
     queryKey: [
       'dataset-b07-hierarchy',
       datasetId,
       cleanVersion,
-      selectedCategories,
-      metric,
-      aggregation,
+      uniqueCategories,
+      effectiveHierarchyAgg === 'count' ? null : primaryNumeric,
+      effectiveHierarchyAgg,
     ],
     queryFn: ({ signal }) =>
       getHierarchyAnalysis(
         datasetId,
         {
-          levels: selectedCategories.slice(0, 3),
-          nilai: metric,
-          agg: aggregation,
+          levels: uniqueCategories,
+          metric: effectiveHierarchyAgg === 'count' ? null : primaryNumeric,
+          agg: effectiveHierarchyAgg,
         },
         signal
       ),
-    enabled:
-      isB07Enabled &&
-      selectedCategories.length >= 1 &&
-      Boolean(primaryNumeric),
+    enabled: isB07Enabled && hasHierarchyRequirements,
+    placeholderData: keepPreviousData,
   });
+
+  const matrixErrorMsg = matrixError
+    ? (matrixError as Error & { localizedMessage?: string })?.localizedMessage ||
+      'Gagal memuat data Heatmap Matriks 2D.'
+    : null;
+
+  const hierarchyErrorMsg = hierarchyError
+    ? (hierarchyError as Error & { localizedMessage?: string })
+        ?.localizedMessage || 'Gagal memuat data agregasi hierarki.'
+    : null;
+
+  // Batasi ukuran render visual Matriks 2D agar tetap terbaca (maks. 20 baris × 15 kolom)
+  const matrixView = useMemo(() => {
+    if (!matrix2dData) {
+      return {
+        rows: [] as string[],
+        cols: [] as string[],
+        values: [] as Array<Array<number | null>>,
+        min: 0,
+        max: 0,
+        truncationNote: null as string | null,
+      };
+    }
+    const MAX_R = 20;
+    const MAX_C = 15;
+    const slicedRows = matrix2dData.rows.slice(0, MAX_R);
+    const slicedCols = matrix2dData.cols.slice(0, MAX_C);
+    const slicedValues = matrix2dData.values
+      .slice(0, MAX_R)
+      .map((r) => r.slice(0, MAX_C));
+
+    const truncatedParts: string[] = [];
+    if (matrix2dData.rows.length > MAX_R) {
+      truncatedParts.push(
+        `${formatNumberId(MAX_R, 0)} dari ${formatNumberId(
+          matrix2dData.rows.length,
+          0
+        )} baris`
+      );
+    }
+    if (matrix2dData.cols.length > MAX_C) {
+      truncatedParts.push(
+        `${formatNumberId(MAX_C, 0)} dari ${formatNumberId(
+          matrix2dData.cols.length,
+          0
+        )} kolom`
+      );
+    }
+
+    return {
+      rows: slicedRows,
+      cols: slicedCols,
+      values: slicedValues,
+      min: matrix2dData.min ?? 0,
+      max: matrix2dData.max ?? 0,
+      truncationNote:
+        truncatedParts.length > 0
+          ? `Menampilkan ${truncatedParts.join(' dan ')} agar matriks tetap terbaca.`
+          : null,
+    };
+  }, [matrix2dData]);
+
+  const coloredSunburstData = useMemo(
+    () => (hierarchyData ? assignSunburstColors(hierarchyData) : null),
+    [hierarchyData]
+  );
+
+  // Render SVG Heatmap Matriks 2D
+  const renderMatrix2DSvg = (cellW: number, cellH: number) => {
+    const labelColW = 140;
+    const headerH = 56;
+    const svgW = Math.max(360, labelColW + matrixView.cols.length * cellW + 16);
+    const svgH = Math.max(220, headerH + matrixView.rows.length * cellH + 16);
+    const range = Math.max(1e-9, matrixView.max - matrixView.min);
+
+    return (
+      <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
+        <svg
+          width={svgW}
+          height={svgH}
+          viewBox={`0 0 ${svgW} ${svgH}`}
+          role="img"
+          aria-label={`Heatmap Matriks 2D ${catA} kali ${catB}`}
+        >
+          {/* Header Kolom */}
+          {matrixView.cols.map((colLabel, cIdx) => {
+            const x = labelColW + cIdx * cellW + cellW / 2;
+            const shortCol =
+              colLabel.length > 12 ? `${colLabel.slice(0, 11)}…` : colLabel;
+            return (
+              <text
+                key={`col-${cIdx}`}
+                x={x}
+                y={headerH - 10}
+                textAnchor="middle"
+                fill="var(--color-text-secondary)"
+                fontSize={11}
+                fontFamily="'JetBrains Mono', monospace"
+              >
+                <title>{colLabel}</title>
+                {shortCol}
+              </text>
+            );
+          })}
+
+          {/* Baris & Sel Matriks */}
+          {matrixView.rows.map((rowLabel, rIdx) => {
+            const y = headerH + rIdx * cellH;
+            const shortRow =
+              rowLabel.length > 18 ? `${rowLabel.slice(0, 17)}…` : rowLabel;
+            return (
+              <g key={`row-${rIdx}`}>
+                <text
+                  x={labelColW - 10}
+                  y={y + cellH / 2 + 4}
+                  textAnchor="end"
+                  fill="var(--color-text-primary)"
+                  fontSize={11}
+                  fontFamily="'JetBrains Mono', monospace"
+                >
+                  <title>{rowLabel}</title>
+                  {shortRow}
+                </text>
+                {matrixView.cols.map((colLabel, cIdx) => {
+                  const val = matrixView.values[rIdx]?.[cIdx] ?? null;
+                  const x = labelColW + cIdx * cellW;
+                  const norm =
+                    val !== null
+                      ? Math.max(0.12, Math.min(0.95, 0.15 + ((val - matrixView.min) / range) * 0.8))
+                      : 0;
+                  const isHighIntensity = val !== null && norm > 0.58;
+
+                  return (
+                    <g key={`cell-${rIdx}-${cIdx}`}>
+                      <rect
+                        x={x + 1}
+                        y={y + 1}
+                        width={cellW - 2}
+                        height={cellH - 2}
+                        rx={4}
+                        fill={
+                          val !== null
+                            ? 'var(--color-brand-primary)'
+                            : 'var(--color-header)'
+                        }
+                        fillOpacity={val !== null ? norm : 0.7}
+                        stroke="var(--color-border)"
+                        strokeWidth={0.75}
+                      >
+                        <title>
+                          {`${catA}: ${rowLabel} | ${catB}: ${colLabel} | Nilai: ${
+                            val !== null ? formatNumberId(val, 2) : '-'
+                          }`}
+                        </title>
+                      </rect>
+                      <text
+                        x={x + cellW / 2}
+                        y={y + cellH / 2 + 4}
+                        textAnchor="middle"
+                        fill={
+                          val === null
+                            ? 'var(--color-text-secondary)'
+                            : isHighIntensity
+                            ? '#FFFFFF'
+                            : 'var(--color-text-primary)'
+                        }
+                        fontSize={10}
+                        fontFamily="'JetBrains Mono', monospace"
+                      >
+                        {val !== null ? formatNumberId(val, 0) : '-'}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    );
+  };
+
+  // Render SVG Hierarchy Bubbles (Circle Packing) memakai d3-hierarchy
+  const renderCirclePackingSvg = (size: number) => {
+    if (!hierarchyData) return null;
+
+    const rootNode = d3Hierarchy<HierarchyNodeItem>(hierarchyData)
+      .sum((d) => (typeof d.value === 'number' && d.value > 0 ? d.value : 0))
+      .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+
+    const packedRoot = d3Pack<HierarchyNodeItem>()
+      .size([size, size])
+      .padding(4)(rootNode);
+
+    const descendants = packedRoot.descendants();
+    if ((packedRoot.value ?? 0) <= 0) {
+      return (
+        <div className="p-8 text-center text-xs text-text-secondary-light dark:text-text-secondary-dark">
+          Tidak ada nilai positif untuk digambarkan pada diagram lingkaran bersarang.
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex justify-center overflow-x-auto">
+        <svg
+          width={size}
+          height={size}
+          viewBox={`0 0 ${size} ${size}`}
+          role="img"
+          aria-label={`Hierarchy Bubbles Circle Packing (${uniqueCategories.join(' ke ')})`}
+        >
+          {descendants.map((node, idx) => {
+            if (node.depth === 0) {
+              return (
+                <circle
+                  key={`root-${idx}`}
+                  cx={node.x}
+                  cy={node.y}
+                  r={node.r}
+                  fill="var(--color-header)"
+                  fillOpacity={0.35}
+                  stroke="var(--color-border)"
+                  strokeWidth={1}
+                />
+              );
+            }
+
+            const isLeaf = !node.children || node.children.length === 0;
+            const colorToken =
+              HIERARCHY_TOKEN_COLORS[
+                (node.depth - 1) % HIERARCHY_TOKEN_COLORS.length
+              ];
+            const fillOpacity = isLeaf ? 0.72 : 0.16;
+            const showLabel = isLeaf && node.r >= 22;
+            const maxChars = Math.max(4, Math.floor(node.r / 4.2));
+            const labelText =
+              node.data.name.length > maxChars
+                ? `${node.data.name.slice(0, maxChars - 1)}…`
+                : node.data.name;
+
+            return (
+              <g key={`pack-${node.depth}-${idx}`}>
+                <circle
+                  cx={node.x}
+                  cy={node.y}
+                  r={node.r}
+                  fill={colorToken}
+                  fillOpacity={fillOpacity}
+                  stroke={colorToken}
+                  strokeOpacity={isLeaf ? 0.95 : 0.65}
+                  strokeWidth={isLeaf ? 1.25 : 1.5}
+                >
+                  <title>
+                    {`${node.data.name}: ${formatNumberId(node.value ?? 0, 2)}`}
+                  </title>
+                </circle>
+                {showLabel && (
+                  <>
+                    <text
+                      x={node.x}
+                      y={node.y - 2}
+                      textAnchor="middle"
+                      fill="#FFFFFF"
+                      fontSize={10}
+                      fontWeight={600}
+                      fontFamily="'Plus Jakarta Sans', sans-serif"
+                      pointerEvents="none"
+                    >
+                      {labelText}
+                    </text>
+                    {node.r >= 30 && (
+                      <text
+                        x={node.x}
+                        y={node.y + 11}
+                        textAnchor="middle"
+                        fill="#FFFFFF"
+                        fillOpacity={0.9}
+                        fontSize={9}
+                        fontFamily="'JetBrains Mono', monospace"
+                        pointerEvents="none"
+                      >
+                        {formatNumberId(node.value ?? 0, 0)}
+                      </text>
+                    )}
+                  </>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    );
+  };
+
+  const hierarchyAggControl = (
+    <select
+      value={hierarchyAggMode}
+      onChange={(e) =>
+        setHierarchyAggMode(e.target.value as 'active' | 'count')
+      }
+      aria-label="Mode agregasi hierarki"
+      className="px-2 py-1 text-xs rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark"
+    >
+      <option value="active">
+        Ikuti panel ({AGGREGATION_LABELS[aggregation]})
+      </option>
+      <option value="count">Jumlah Baris (Count)</option>
+    </select>
+  );
+
+  const hierarchyConditionReason = !uniqueCategories.length
+    ? 'Pilih minimal 1 kolom kategori [T] (maks. 4 kolom) di panel kiri.'
+    : !isHierarchyAggValid
+    ? 'Diagram hierarki (Circle Packing & Sunburst) hanya bermakna untuk agregasi Jumlah (Sum) atau Jumlah Baris (Count). Ubah agregasi ke "Jumlah / Sum" di panel kiri atau pilih "Jumlah Baris (Count)" di kanan atas kartu.'
+    : effectiveHierarchyAgg !== 'count' && !primaryNumeric
+    ? 'Pilih minimal 1 kolom angka [123] di panel kiri atau gunakan mode "Jumlah Baris (Count)".'
+    : undefined;
 
   return (
     <div className="space-y-3 pt-2">
@@ -2061,63 +2444,97 @@ export const B07GalleryCardsSection: React.FC<B07GalleryCardsSectionProps> = ({
         {/* 4. Heatmap Matriks 2D (Kategori × Kategori) */}
         <ChartCardShell
           title="4. Heatmap Matriks 2D"
-          subtitle={`Matriks silang 2 dimensi (${catA} × ${catB}) untuk ${metric}`}
+          subtitle={
+            hasMatrixRequirements
+              ? `Matriks silang 2 dimensi (${catA} × ${catB}) untuk ${primaryNumeric} (${AGGREGATION_LABELS[aggregation]})`
+              : 'Matriks silang 2 dimensi antar dua kolom kategori'
+          }
           chartTypeSlug="heatmap_matriks_2d"
           datasetName={datasetName}
           icon={<Layers className="w-5 h-5" />}
-          ariaSummary="Kartu Heatmap Matriks 2D lintas kategori belum tersedia pada server saat ini."
+          ariaSummary={`Heatmap Matriks 2D menyilangkan ${catA} dan ${catB} berdasarkan ${primaryNumeric || 'metrik'}.`}
+          truncationNote={matrixView.truncationNote}
           isDisabledB07={!isB07Enabled}
-          b07Explanation="Diagram matriks silang dua kategori memerlukan dukungan agregasi khusus pada server yang belum diaktifkan saat ini."
-          isLoading={isB07Enabled && isMatrixLoading}
+          isConditionUnmet={isB07Enabled && !hasMatrixRequirements}
+          conditionExplanation="Membutuhkan minimal 2 kolom kategori [T] berbeda dan 1 kolom angka [123] yang dicentang di panel kiri."
+          isLoading={isB07Enabled && hasMatrixRequirements && isMatrixLoading}
+          isFetching={isB07Enabled && hasMatrixRequirements && isMatrixFetching}
+          errorMessage={matrixErrorMsg}
+          onRetry={() => refetchMatrix()}
+          onOpenFullscreen={() => setIsMatrixFullscreen(true)}
         >
-          {isB07Enabled && matrix2dData && (
-            <div className="text-xs font-mono text-text-secondary-light dark:text-text-secondary-dark">
-              Matriks {matrix2dData.baris} × {matrix2dData.kolom} siap dirender.
-            </div>
-          )}
+          {isB07Enabled && matrix2dData && renderMatrix2DSvg(68, 30)}
         </ChartCardShell>
 
         {/* 7. Hierarchy Bubbles (Circle Packing) */}
         <ChartCardShell
           title="7. Hierarchy Bubbles (Circle Packing)"
-          subtitle={`Lingkaran bersarang berjenjang (${selectedCategories.join(
-            ' → '
-          ) || 'Hierarki'})`}
+          subtitle={
+            uniqueCategories.length > 0
+              ? `Lingkaran bersarang (${uniqueCategories.join(' → ')}) • ${
+                  effectiveHierarchyAgg === 'count'
+                    ? 'Jumlah Baris (Count)'
+                    : `${primaryNumeric || '-'} (${AGGREGATION_LABELS[aggregation]})`
+                }`
+              : 'Lingkaran bersarang berjenjang multi-level'
+          }
           chartTypeSlug="hierarchy_bubbles"
           datasetName={datasetName}
           icon={<Share2 className="w-5 h-5" />}
-          ariaSummary="Kartu Hierarchy Bubbles belum tersedia pada server saat ini."
+          ariaSummary={`Diagram lingkaran bersarang untuk jenjang ${uniqueCategories.join(', ')}.`}
+          headerControls={isB07Enabled ? hierarchyAggControl : undefined}
           isDisabledB07={!isB07Enabled}
-          b07Explanation="Diagram lingkaran bersarang memerlukan dukungan agregasi pohon hierarki pada server yang belum diaktifkan saat ini."
-          isLoading={isB07Enabled && isHierarchyLoading}
+          isConditionUnmet={isB07Enabled && !hasHierarchyRequirements}
+          conditionExplanation={hierarchyConditionReason}
+          isLoading={
+            isB07Enabled && hasHierarchyRequirements && isHierarchyLoading
+          }
+          isFetching={
+            isB07Enabled && hasHierarchyRequirements && isHierarchyFetching
+          }
+          errorMessage={hierarchyErrorMsg}
+          onRetry={() => refetchHierarchy()}
+          onOpenFullscreen={() => setIsPackFullscreen(true)}
         >
-          {isB07Enabled && hierarchyData && (
-            <div className="text-xs font-mono text-text-secondary-light dark:text-text-secondary-dark">
-              Hierarki Circle Packing: {hierarchyData.root.name}
-            </div>
-          )}
+          {isB07Enabled && hierarchyData && renderCirclePackingSvg(310)}
         </ChartCardShell>
 
         {/* 8. Hierarchy Sunburst */}
         <ChartCardShell
           title="8. Hierarchy Sunburst"
-          subtitle={`Diagram cincin hierarki multi-level (${selectedCategories.join(
-            ' → '
-          ) || 'Hierarki'})`}
+          subtitle={
+            uniqueCategories.length > 0
+              ? `Diagram cincin hierarki (${uniqueCategories.join(' → ')}) • ${
+                  effectiveHierarchyAgg === 'count'
+                    ? 'Jumlah Baris (Count)'
+                    : `${primaryNumeric || '-'} (${AGGREGATION_LABELS[aggregation]})`
+                }`
+              : 'Diagram cincin hierarki multi-level'
+          }
           chartTypeSlug="hierarchy_sunburst"
           datasetName={datasetName}
           icon={<Sun className="w-5 h-5" />}
-          ariaSummary="Kartu Hierarchy Sunburst belum tersedia pada server saat ini."
+          ariaSummary={`Diagram cincin hierarki Sunburst untuk jenjang ${uniqueCategories.join(', ')}.`}
+          headerControls={isB07Enabled ? hierarchyAggControl : undefined}
           isDisabledB07={!isB07Enabled}
-          b07Explanation="Diagram cincin hierarki memerlukan dukungan agregasi pohon hierarki pada server yang belum diaktifkan saat ini."
-          isLoading={isB07Enabled && isHierarchyLoading}
+          isConditionUnmet={isB07Enabled && !hasHierarchyRequirements}
+          conditionExplanation={hierarchyConditionReason}
+          isLoading={
+            isB07Enabled && hasHierarchyRequirements && isHierarchyLoading
+          }
+          isFetching={
+            isB07Enabled && hasHierarchyRequirements && isHierarchyFetching
+          }
+          errorMessage={hierarchyErrorMsg}
+          onRetry={() => refetchHierarchy()}
+          onOpenFullscreen={() => setIsSunburstFullscreen(true)}
         >
-          {isB07Enabled && hierarchyData?.root && (
+          {isB07Enabled && coloredSunburstData && (
             <div className="flex justify-center">
               <SunburstChart
-                width={320}
-                height={320}
-                data={hierarchyData.root}
+                width={310}
+                height={310}
+                data={coloredSunburstData}
                 dataKey="value"
                 fill="var(--color-brand-primary)"
                 stroke="var(--color-surface)"
@@ -2126,6 +2543,52 @@ export const B07GalleryCardsSection: React.FC<B07GalleryCardsSectionProps> = ({
           )}
         </ChartCardShell>
       </div>
+
+      {/* Fullscreen Modals untuk 3 Kartu B-07 */}
+      <FullscreenChartModal
+        isOpen={isMatrixFullscreen}
+        onClose={() => setIsMatrixFullscreen(false)}
+        title="4. Heatmap Matriks 2D"
+        subtitle={`${catA} × ${catB} untuk ${primaryNumeric || '-'}`}
+        chartTypeSlug="heatmap_matriks_2d"
+        datasetName={datasetName}
+        truncationNote={matrixView.truncationNote}
+      >
+        {matrix2dData && renderMatrix2DSvg(84, 38)}
+      </FullscreenChartModal>
+
+      <FullscreenChartModal
+        isOpen={isPackFullscreen}
+        onClose={() => setIsPackFullscreen(false)}
+        title="7. Hierarchy Bubbles (Circle Packing)"
+        subtitle={`Jenjang: ${uniqueCategories.join(' → ')}`}
+        chartTypeSlug="hierarchy_bubbles"
+        datasetName={datasetName}
+      >
+        {hierarchyData && renderCirclePackingSvg(520)}
+      </FullscreenChartModal>
+
+      <FullscreenChartModal
+        isOpen={isSunburstFullscreen}
+        onClose={() => setIsSunburstFullscreen(false)}
+        title="8. Hierarchy Sunburst"
+        subtitle={`Jenjang: ${uniqueCategories.join(' → ')}`}
+        chartTypeSlug="hierarchy_sunburst"
+        datasetName={datasetName}
+      >
+        {coloredSunburstData && (
+          <div className="flex justify-center">
+            <SunburstChart
+              width={500}
+              height={500}
+              data={coloredSunburstData}
+              dataKey="value"
+              fill="var(--color-brand-primary)"
+              stroke="var(--color-surface)"
+            />
+          </div>
+        )}
+      </FullscreenChartModal>
     </div>
   );
 };

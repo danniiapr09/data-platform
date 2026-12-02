@@ -26,6 +26,7 @@ const dateTimeFormatterId = new Intl.DateTimeFormat('id-ID', {
   year: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
+  timeZone: 'Asia/Jakarta',
 });
 
 /** Format angka dengan titik ribuan dan koma desimal (standar id-ID) */
@@ -90,7 +91,7 @@ export function formatDateTimeId(isoString: string | null | undefined): string {
     const date = new Date(normalizedIso);
     if (Number.isNaN(date.getTime())) return '-';
 
-    return dateTimeFormatterId.format(date);
+    return `${dateTimeFormatterId.format(date)} WIB`;
   } catch {
     return '-';
   }
@@ -133,12 +134,12 @@ export function normalizeJenisLabel(jenis: string | null | undefined): string {
 }
 
 /**
- * Normalisasi tipe data pandas/backend ke 4 kategori badge standar design-system.md:
- * 'integer' | 'decimal' | 'date' | 'text'
+ * Normalisasi tipe data pandas/backend ke kategori badge standar design-system.md:
+ * 'integer' | 'decimal' | 'date' | 'boolean' | 'text'
  */
 export function normalizeDataTypeLabel(
   rawType: string | null | undefined
-): 'integer' | 'decimal' | 'date' | 'text' {
+): 'integer' | 'decimal' | 'date' | 'boolean' | 'text' {
   if (!rawType) return 'text';
   const t = rawType.toLowerCase();
   if (t.includes('int') || t === 'integer') return 'integer';
@@ -146,6 +147,7 @@ export function normalizeDataTypeLabel(
     return 'decimal';
   }
   if (t.includes('date') || t.includes('time')) return 'date';
+  if (t.includes('bool')) return 'boolean';
   return 'text';
 }
 

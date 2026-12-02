@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  Building2,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Database,
+  Edit3,
   ExternalLink,
   Plus,
   RefreshCw,
@@ -14,14 +16,17 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react';
+import { AccessibleModalDialog } from '@/components/common/AccessibleModalDialog';
 import { Button } from '@/components/common/Button';
+import { showToast } from '@/components/common/Toast';
 import {
   FormatFileBadge,
   ProcessingStatusBadge,
 } from '@/components/common/StatusBadge';
 import { BACKEND_CAPABILITIES } from '@/config/backendCapabilities';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { getDatasets } from '@/services/datasetService';
+import { getDatasets, patchDatasetMeta } from '@/services/datasetService';
+import { DatasetListItem } from '@/types/dataset';
 import {
   formatDateTimeId,
   formatFileSizeId,
@@ -29,15 +34,47 @@ import {
   normalizeJenisLabel,
 } from '@/utils/formatters';
 
+const MAX_META_LENGTH = 200;
+
 export const CatalogPage: React.FC = () => {
   useDocumentTitle('Katalog Dataset');
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [jenisFilter, setJenisFilter] = useState<string>('ALL');
   const [pageSize, setPageSize] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
+
+  // State modal edit metadata katalog (B-08: PATCH /datasets/{id}/meta)
+  const [editingMetaDataset, setEditingMetaDataset] =
+    useState<DatasetListItem | null>(null);
+  const [metaInstansi, setMetaInstansi] = useState<string>('');
+  const [metaDeskripsi, setMetaDeskripsi] = useState<string>('');
+
+  const openEditMetaModal = (ds: DatasetListItem) => {
+    setEditingMetaDataset(ds);
+    setMetaInstansi(ds.instansi_pengelola || '');
+    setMetaDeskripsi(ds.deskripsi || '');
+  };
+
+  const updateMetaMutation = useMutation({
+    mutationFn: (params: {
+      datasetId: number;
+      instansi_pengelola: string | null;
+      deskripsi: string | null;
+    }) =>
+      patchDatasetMeta(params.datasetId, {
+        instansi_pengelola: params.instansi_pengelola,
+        deskripsi: params.deskripsi,
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['datasets'] });
+      showToast('Metadata dataset berhasil diperbarui.', 'success');
+      setEditingMetaDataset(null);
+    },
+  });
 
   const {
     data: datasets = [],
@@ -72,7 +109,9 @@ export const CatalogPage: React.FC = () => {
       const matchSearch =
         !q ||
         ds.nama.toLowerCase().includes(q) ||
-        normalizedJenis.toLowerCase().includes(q);
+        normalizedJenis.toLowerCase().includes(q) ||
+        (ds.instansi_pengelola || '').toLowerCase().includes(q) ||
+        (ds.deskripsi || '').toLowerCase().includes(q);
       const matchStatus =
         statusFilter === 'ALL' || ds.status.toLowerCase() === statusFilter.toLowerCase();
       const matchJenis =
@@ -303,20 +342,45 @@ export const CatalogPage: React.FC = () => {
                       key={ds.id}
                       className="hover:bg-canvas-light dark:hover:bg-canvas-dark/50 transition-colors"
                     >
-                      {/* Nama Dataset + Badge Format Berkas (jika berekstensi) */}
-                      <td className="py-3.5 px-5">
-                        <div className="flex items-center gap-2.5">
-                          <div className="p-2 rounded-button bg-header-light dark:bg-header-dark text-brand-primary-light dark:text-brand-primary-dark flex-shrink-0">
+                      {/* Nama Dataset + Badge Format Berkas + Instansi/Deskripsi (B-08) */}
+                      <td className="py-3.5 px-5 max-w-sm">
+                        <div className="flex items-start gap-2.5">
+                          <div className="p-2 rounded-button bg-header-light dark:bg-header-dark text-brand-primary-light dark:text-brand-primary-dark flex-shrink-0 mt-0.5">
                             <Database className="w-4 h-4" />
                           </div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-mono font-semibold text-text-primary-light dark:text-text-primary-dark">
-                              {ds.nama}
-                            </span>
-                            <FormatFileBadge
-                              namaDataset={ds.nama}
-                              explicitFormat={hasExtendedMeta ? ds.format : null}
-                            />
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-semibold text-text-primary-light dark:text-text-primary-dark break-all">
+                                {ds.nama}
+                              </span>
+                              <FormatFileBadge namaDataset={ds.nama} />
+                              {hasExtendedMeta && ds.sheet_name && (
+                                <span
+                                  className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-header-light dark:bg-header-dark text-text-secondary-light dark:text-text-secondary-dark border border-border-light dark:border-border-dark"
+                                  title={`Nama sheet Excel: ${ds.sheet_name}`}
+                                >
+                                  {ds.sheet_name}
+                                </span>
+                              )}
+                            </div>
+                            {hasExtendedMeta && (
+                              <div className="text-xs text-text-secondary-light dark:text-text-secondary-dark space-y-0.5">
+                                <div className="flex items-center gap-1.5">
+                                  <Building2 className="w-3.5 h-3.5 flex-shrink-0 text-text-muted-light dark:text-text-secondary-dark" />
+                                  <span className="truncate">
+                                    {ds.instansi_pengelola || '-'}
+                                  </span>
+                                </div>
+                                {ds.deskripsi && (
+                                  <p
+                                    className="text-text-muted-light dark:text-text-secondary-dark truncate"
+                                    title={ds.deskripsi}
+                                  >
+                                    {ds.deskripsi}
+                                  </p>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -328,18 +392,25 @@ export const CatalogPage: React.FC = () => {
                         </span>
                       </td>
 
-                      {/* Dimensi Data (Di balik saklar B-08; tampil '-' saat false) */}
-                      <td className="py-3.5 px-4 font-mono text-sm text-text-secondary-light dark:text-text-secondary-dark tabular-numbers">
-                        {hasExtendedMeta && ds.jumlah_baris !== undefined ? (
+                      {/* Dimensi Data (Di balik saklar B-08; fallback '-' saat null pada dataset lama) */}
+                      <td className="py-3.5 px-4 font-mono text-sm text-text-secondary-light dark:text-text-secondary-dark tabular-numbers whitespace-nowrap">
+                        {hasExtendedMeta && ds.dimensi ? (
                           <div>
                             <div className="font-semibold text-text-primary-light dark:text-text-primary-dark">
-                              {formatNumberId(ds.jumlah_baris, 0)} baris
+                              {formatNumberId(ds.dimensi.total_baris, 0)} baris
                             </div>
                             <div className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
-                              {formatNumberId(ds.jumlah_kolom, 0)} kolom
-                              {ds.file_size_bytes !== undefined
-                                ? ` • ${formatFileSizeId(ds.file_size_bytes)}`
-                                : ''}
+                              {ds.dimensi.total_kolom !== null &&
+                              ds.dimensi.total_kolom !== undefined
+                                ? `${formatNumberId(ds.dimensi.total_kolom, 0)} kolom`
+                                : '- kolom'}
+                              {' • '}
+                              {ds.file_size
+                                ? ds.file_size
+                                : ds.file_size_bytes !== null &&
+                                  ds.file_size_bytes !== undefined
+                                ? formatFileSizeId(ds.file_size_bytes)
+                                : '-'}
                             </div>
                           </div>
                         ) : (
@@ -358,7 +429,9 @@ export const CatalogPage: React.FC = () => {
                           <span className="text-text-secondary-light dark:text-text-secondary-dark italic">
                             Belum diproses
                           </span>
-                        ) : hasExtendedMeta && ds.anomali_pending !== undefined ? (
+                        ) : hasExtendedMeta &&
+                          ds.anomali_pending !== undefined &&
+                          ds.anomali_pending !== null ? (
                           ds.anomali_pending > 0 ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold tabular-numbers bg-anomaly-warning-bg-light dark:bg-anomaly-warning-bg-dark text-anomaly-warning-text-light dark:text-anomaly-warning-text-dark">
                               <AlertTriangle className="w-3.5 h-3.5" />
@@ -384,17 +457,28 @@ export const CatalogPage: React.FC = () => {
                         {formatDateTimeId(ds.uploaded_at)}
                       </td>
 
-                      {/* Tombol Aksi Tegas Buka Workspace */}
+                      {/* Tombol Aksi Edit Metadata (B-08) & Buka Workspace */}
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                        <Button
-                          variant="secondary"
-                          icon={<ExternalLink className="w-4 h-4" />}
-                          onClick={() =>
-                            navigate(`/workspace/${ds.id}/data-struktur`)
-                          }
-                        >
-                          Buka Workspace
-                        </Button>
+                        <div className="inline-flex items-center gap-2">
+                          {hasExtendedMeta && (
+                            <Button
+                              variant="secondary"
+                              icon={<Edit3 className="w-4 h-4" />}
+                              onClick={() => openEditMetaModal(ds)}
+                            >
+                              Info
+                            </Button>
+                          )}
+                          <Button
+                            variant="secondary"
+                            icon={<ExternalLink className="w-4 h-4" />}
+                            onClick={() =>
+                              navigate(`/workspace/${ds.id}/data-struktur`)
+                            }
+                          >
+                            Buka Workspace
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -450,6 +534,92 @@ export const CatalogPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Modal Edit Metadata Dataset (B-08: PATCH /datasets/{id}/meta) */}
+      <AccessibleModalDialog
+        isOpen={Boolean(editingMetaDataset)}
+        onClose={() => {
+          if (!updateMetaMutation.isPending) {
+            setEditingMetaDataset(null);
+          }
+        }}
+        title="Ubah Metadata Dataset"
+        subtitle={editingMetaDataset?.nama}
+        maxWidthClassName="max-w-lg"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!editingMetaDataset) return;
+            updateMetaMutation.mutate({
+              datasetId: editingMetaDataset.id,
+              instansi_pengelola: metaInstansi.trim() || null,
+              deskripsi: metaDeskripsi.trim() || null,
+            });
+          }}
+          className="space-y-4"
+        >
+          <div className="space-y-1.5">
+            <label
+              htmlFor="edit-meta-instansi"
+              className="block text-xs font-bold uppercase tracking-wider text-text-secondary-light dark:text-text-secondary-dark"
+            >
+              Instansi Pengelola
+            </label>
+            <input
+              id="edit-meta-instansi"
+              type="text"
+              maxLength={MAX_META_LENGTH}
+              value={metaInstansi}
+              onChange={(e) => setMetaInstansi(e.target.value)}
+              placeholder="Kosongkan untuk menghapus nilai instansi"
+              className="w-full px-3.5 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark min-h-control"
+            />
+            <p className="text-xs text-text-muted-light dark:text-text-secondary-dark tabular-numbers">
+              Maksimal {MAX_META_LENGTH} karakter ({metaInstansi.trim().length}/{MAX_META_LENGTH}).
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="edit-meta-deskripsi"
+              className="block text-xs font-bold uppercase tracking-wider text-text-secondary-light dark:text-text-secondary-dark"
+            >
+              Deskripsi Singkat
+            </label>
+            <textarea
+              id="edit-meta-deskripsi"
+              rows={3}
+              maxLength={MAX_META_LENGTH}
+              value={metaDeskripsi}
+              onChange={(e) => setMetaDeskripsi(e.target.value)}
+              placeholder="Kosongkan untuk menghapus deskripsi"
+              className="w-full px-3.5 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark resize-none"
+            />
+            <p className="text-xs text-text-muted-light dark:text-text-secondary-dark tabular-numbers">
+              Maksimal {MAX_META_LENGTH} karakter ({metaDeskripsi.trim().length}/{MAX_META_LENGTH}).
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-border-light dark:border-border-dark">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={updateMetaMutation.isPending}
+              onClick={() => setEditingMetaDataset(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={updateMetaMutation.isPending}
+            >
+              {updateMetaMutation.isPending ? 'Menyimpan...' : 'Simpan Metadata'}
+            </Button>
+          </div>
+        </form>
+      </AccessibleModalDialog>
     </div>
   );
 };

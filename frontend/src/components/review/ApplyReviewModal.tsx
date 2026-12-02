@@ -212,21 +212,33 @@ export const ApplyReviewModal: React.FC<ApplyReviewModalProps> = ({
     return map;
   }, [allLoadedAnomalies]);
 
-  // Peta row_index -> row_json dari respons B-06 (jika saklar B06_APPLY_REVIEW_DIFF_ROWS aktif)
+  // Peta row_index -> data kolom baris aktual dari respons B-06 (rejected_rows_sample)
   const b06RowDataByRowIndex = useMemo(() => {
     const map = new Map<number, Record<string, unknown>>();
     if (!BACKEND_CAPABILITIES.B06_APPLY_REVIEW_DIFF_ROWS || !previewData) {
       return map;
     }
+    if (Array.isArray(previewData.rejected_rows_sample)) {
+      for (const sample of previewData.rejected_rows_sample) {
+        const {
+          row_index: rIdx,
+          alasan_dibuang: _alasan,
+          ...cellFields
+        } = sample;
+        if (typeof rIdx === 'number') {
+          map.set(rIdx, cellFields);
+        }
+      }
+    }
     for (const item of previewData.detail_baris_dibuang) {
-      if (item.row_json) {
+      if (item.row_json && !map.has(item.row_index)) {
         map.set(item.row_index, item.row_json);
       }
     }
     if (previewData.rows) {
       for (const r of previewData.rows) {
         const rData = r.row_json || r.data;
-        if (rData) {
+        if (rData && !map.has(r.row_index)) {
           map.set(r.row_index, rData);
         }
       }
@@ -576,8 +588,13 @@ export const ApplyReviewModal: React.FC<ApplyReviewModalProps> = ({
                 </div>
               </div>
 
-              {/* Catatan Anomali Pending & Peringatan Backend */}
+              {/* Catatan Ringkasan Backend, Anomali Pending & Peringatan */}
               <div className="p-3.5 rounded-card bg-header-light/60 dark:bg-header-dark/60 border border-border-light dark:border-border-dark space-y-1.5 text-xs">
+                {previewData.deskripsi && (
+                  <p className="text-text-primary-light dark:text-text-primary-dark font-medium leading-relaxed">
+                    {previewData.deskripsi}
+                  </p>
+                )}
                 <div className="flex items-center gap-2 font-semibold text-text-primary-light dark:text-text-primary-dark">
                   <CheckCircle2 className="w-4 h-4 text-brand-cyan flex-shrink-0" />
                   <span>
@@ -613,8 +630,22 @@ export const ApplyReviewModal: React.FC<ApplyReviewModalProps> = ({
                       dari {formatNumberId(previewData.baris_dibuang, 0)} Baris)
                     </h4>
                     {previewData.detail_terpotong && (
-                      <span className="text-xs text-anomaly-warning-text-light dark:text-anomaly-warning-text-dark font-semibold">
-                        Menampilkan 200 baris pertama yang akan dibuang (batas rincian respons server)
+                      <span className="text-xs text-anomaly-warning-text-light dark:text-anomaly-warning-text-dark font-semibold tabular-numbers">
+                        Menampilkan{' '}
+                        {formatNumberId(
+                          previewData.detail_baris_dibuang.length,
+                          0
+                        )}{' '}
+                        sampel baris, dan{' '}
+                        {formatNumberId(
+                          Math.max(
+                            0,
+                            previewData.baris_dibuang -
+                              previewData.detail_baris_dibuang.length
+                          ),
+                          0
+                        )}{' '}
+                        baris lainnya
                       </span>
                     )}
                   </div>

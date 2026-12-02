@@ -29,6 +29,8 @@ const ALLOWED_EXTENSIONS = ['.csv', '.xlsx', '.xls'];
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_NAMA_LENGTH = 150; // Sesuai Dataset.nama String(150) di backend/app/models.py
 const MAX_JENIS_LENGTH = 50; // Sesuai Dataset.jenis String(50) di backend/app/models.py
+const MAX_INSTANSI_LENGTH = 200; // Sesuai kontrak B-08 (maks. 200 karakter)
+const MAX_DESKRIPSI_LENGTH = 200; // Batas deskripsi singkat sesuai arahan produk
 
 const STANDARD_CATEGORIES = [
   'Pendidikan',
@@ -54,6 +56,8 @@ export const UploadPage: React.FC = () => {
   const [namaDataset, setNamaDataset] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Umum');
   const [customCategory, setCustomCategory] = useState<string>('');
+  const [instansiPengelola, setInstansiPengelola] = useState<string>('');
+  const [deskripsiDataset, setDeskripsiDataset] = useState<string>('');
 
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -171,6 +175,20 @@ export const UploadPage: React.FC = () => {
       return;
     }
 
+    if (instansiPengelola.trim().length > MAX_INSTANSI_LENGTH) {
+      setValidationError(
+        `Nama instansi pengelola maksimal ${MAX_INSTANSI_LENGTH} karakter.`
+      );
+      return;
+    }
+
+    if (deskripsiDataset.trim().length > MAX_DESKRIPSI_LENGTH) {
+      setValidationError(
+        `Deskripsi singkat dataset maksimal ${MAX_DESKRIPSI_LENGTH} karakter.`
+      );
+      return;
+    }
+
     try {
       setIsUploading(true);
       setUploadProgress(0);
@@ -182,6 +200,8 @@ export const UploadPage: React.FC = () => {
         file: selectedFile,
         nama: namaDataset.trim() || undefined,
         jenis: finalJenis,
+        instansi_pengelola: instansiPengelola.trim() || undefined,
+        deskripsi: deskripsiDataset.trim() || undefined,
         onProgress: (pct) => setUploadProgress(pct),
       });
 
@@ -393,6 +413,50 @@ export const UploadPage: React.FC = () => {
                   </p>
                 </div>
               )}
+
+              {/* Input Instansi Pengelola (Opsional - B-08) */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="input-instansi-pengelola"
+                  className="block text-xs font-bold uppercase tracking-wider text-text-secondary-light dark:text-text-secondary-dark"
+                >
+                  Instansi Pengelola (Opsional)
+                </label>
+                <input
+                  id="input-instansi-pengelola"
+                  type="text"
+                  maxLength={MAX_INSTANSI_LENGTH}
+                  value={instansiPengelola}
+                  onChange={(e) => setInstansiPengelola(e.target.value)}
+                  placeholder="Contoh: Dinas Pendidikan Provinsi Jawa Barat"
+                  className="w-full px-3.5 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark min-h-control"
+                />
+                <p className="text-xs text-text-muted-light dark:text-text-secondary-dark tabular-numbers">
+                  Maksimal {MAX_INSTANSI_LENGTH} karakter ({instansiPengelola.trim().length}/{MAX_INSTANSI_LENGTH}).
+                </p>
+              </div>
+
+              {/* Input Deskripsi Singkat (Opsional - B-08) */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="input-deskripsi-dataset"
+                  className="block text-xs font-bold uppercase tracking-wider text-text-secondary-light dark:text-text-secondary-dark"
+                >
+                  Deskripsi Singkat (Opsional)
+                </label>
+                <textarea
+                  id="input-deskripsi-dataset"
+                  rows={2}
+                  maxLength={MAX_DESKRIPSI_LENGTH}
+                  value={deskripsiDataset}
+                  onChange={(e) => setDeskripsiDataset(e.target.value)}
+                  placeholder="Ringkasan singkat isi atau cakupan data..."
+                  className="w-full px-3.5 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark resize-none"
+                />
+                <p className="text-xs text-text-muted-light dark:text-text-secondary-dark tabular-numbers">
+                  Maksimal {MAX_DESKRIPSI_LENGTH} karakter ({deskripsiDataset.trim().length}/{MAX_DESKRIPSI_LENGTH}).
+                </p>
+              </div>
             </div>
 
             {/* Progress Bar Unggah */}

@@ -10,6 +10,7 @@ import {
   EdaTrendResponse,
   HierarchyAnalysisResponse,
   Matrix2DAnalysisResponse,
+  MatrixHierarchyAggregation,
   RatioResponse,
   SortOrder,
 } from '@/types/analytics';
@@ -251,27 +252,30 @@ export async function getRatioAnalysis(
 }
 
 // B-07: Endpoint Agregasi Hierarki (Circle Packing & Sunburst)
-// TODO(B-07): Aktifkan saklar B07_HIERARCHY_MATRIX_ANALYSIS_ENDPOINT ketika GET /datasets/{id}/analysis/hierarchy tersedia.
 export async function getHierarchyAnalysis(
   datasetId: number | string,
   params: {
     levels: string[];
-    nilai: string;
-    agg?: AggregationFunction;
+    metric?: string | null;
+    agg?: MatrixHierarchyAggregation;
   },
   signal?: AbortSignal
 ): Promise<HierarchyAnalysisResponse | null> {
   if (!BACKEND_CAPABILITIES.B07_HIERARCHY_MATRIX_ANALYSIS_ENDPOINT) {
     return null;
   }
+  const agg = params.agg ?? 'sum';
+  const queryParams: Record<string, string> = {
+    levels: params.levels.join(','),
+    agg,
+  };
+  if (params.metric && params.metric.trim() !== '') {
+    queryParams.metric = params.metric.trim();
+  }
   const response = await apiClient.get<HierarchyAnalysisResponse>(
     `/datasets/${datasetId}/analysis/hierarchy`,
     {
-      params: {
-        levels: params.levels.join(','),
-        nilai: params.nilai,
-        agg: params.agg ?? 'sum',
-      },
+      params: queryParams,
       signal,
       skipErrorToast: true,
     }
@@ -280,29 +284,32 @@ export async function getHierarchyAnalysis(
 }
 
 // B-07: Endpoint Agregasi Matriks 2D (Heatmap Kategori A × Kategori B)
-// TODO(B-07): Aktifkan saklar B07_HIERARCHY_MATRIX_ANALYSIS_ENDPOINT ketika GET /datasets/{id}/analysis/matrix tersedia.
 export async function getMatrix2DAnalysis(
   datasetId: number | string,
   params: {
-    baris: string;
-    kolom: string;
-    nilai: string;
-    agg?: AggregationFunction;
+    row: string;
+    col: string;
+    metric?: string | null;
+    agg?: MatrixHierarchyAggregation;
   },
   signal?: AbortSignal
 ): Promise<Matrix2DAnalysisResponse | null> {
   if (!BACKEND_CAPABILITIES.B07_HIERARCHY_MATRIX_ANALYSIS_ENDPOINT) {
     return null;
   }
+  const agg = params.agg ?? 'sum';
+  const queryParams: Record<string, string> = {
+    row: params.row,
+    col: params.col,
+    agg,
+  };
+  if (params.metric && params.metric.trim() !== '') {
+    queryParams.metric = params.metric.trim();
+  }
   const response = await apiClient.get<Matrix2DAnalysisResponse>(
     `/datasets/${datasetId}/analysis/matrix`,
     {
-      params: {
-        baris: params.baris,
-        kolom: params.kolom,
-        nilai: params.nilai,
-        agg: params.agg ?? 'sum',
-      },
+      params: queryParams,
       signal,
       skipErrorToast: true,
     }

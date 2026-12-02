@@ -1,6 +1,13 @@
 import { QueryClient } from '@tanstack/react-query';
 import { apiClient } from './apiClient';
+import {
+  extractBlobErrorMessage,
+  extractFilenameFromContentDisposition,
+  sanitizeDownloadFilename,
+  triggerBrowserBlobSave,
+} from './forecastService';
 import { BACKEND_CAPABILITIES } from '@/config/backendCapabilities';
+import { BlobDownloadResult } from '@/types/forecast';
 import {
   AnomalyGroupBy,
   AnomalyItem,
@@ -17,10 +24,15 @@ import {
   DashboardSummaryData,
   DashboardTopPendingItem,
   DataEditsListResponse,
+  DataReviewAnomalyFilter,
   DatasetDetail,
   DatasetListItem,
+  DatasetMetaUpdatePayload,
+  DatasetMetaUpdateResponse,
   DatasetPreviewResponse,
   HistoryLogItem,
+  PatchColumnDescriptionPayload,
+  PatchColumnDescriptionResponse,
   PatchDataPayload,
   PatchDataResponse,
   ReviewSingleAnomalyResponse,
@@ -77,15 +89,42 @@ async function runWithConcurrencyLimit<T, R>(
   return results;
 }
 
-// B-01 & B-09: Ringkasan metrik Beranda eksekutif
-// TODO(B-01): Aktifkan saklar B01_RINGKASAN_ENDPOINT begitu router ringkasan didaftarkan ke main.py.
-// TODO(B-09): Aktifkan saklar B09_GLOBAL_COMPLETENESS_METRIC ketika rata_rata_kelengkapan_persen tersedia.
+// B-08: Memperbarui metadata instansi pengelola dan deskripsi dataset (PATCH /datasets/{id}/meta)
+export async function patchDatasetMeta(
+  datasetId: number | string,
+  payload: DatasetMetaUpdatePayload
+): Promise<DatasetMetaUpdateResponse> {
+  const response = await apiClient.patch<DatasetMetaUpdateResponse>(
+    `/datasets/${datasetId}/meta`,
+    payload
+  );
+  return response.data;
+}
+
+// B-01 & B-09: Ringkasan metrik Beranda eksekutif (GET /ringkasan)
 export async function getDashboardSummary(
   queryClient?: QueryClient
 ): Promise<DashboardSummaryData> {
   if (BACKEND_CAPABILITIES.B01_RINGKASAN_ENDPOINT) {
     const response = await apiClient.get<DashboardSummaryData>('/ringkasan');
-    return response.data;
+    const data = response.data;
+    return {
+      total_datasets: data.total_datasets ?? 0,
+      status_counts: {
+        uploaded: data.status_counts?.uploaded ?? 0,
+        cleaned: data.status_counts?.cleaned ?? 0,
+        forecasted: data.status_counts?.forecasted ?? 0,
+      },
+      total_anomalies_pending: data.total_anomalies_pending ?? 0,
+      rata_rata_kelengkapan:
+        data.rata_rata_kelengkapan_persen ?? data.rata_rata_kelengkapan ?? null,
+      rata_rata_kelengkapan_persen:
+        data.rata_rata_kelengkapan_persen ?? data.rata_rata_kelengkapan ?? null,
+      last_sync_timestamp: data.last_sync_timestamp ?? null,
+      top_pending_anomalies: Array.isArray(data.top_pending_anomalies)
+        ? data.top_pending_anomalies
+        : [],
+    };
   }
 
   // Fallback saat B-01 bernilai false: susun dari GET /datasets + GET /datasets/{id} (maks. 5 paralel)
@@ -97,19 +136,18 @@ export async function getDashboardSummary(
       })
     : await getDatasets();
 
-  const per_status = {
+  const status_counts = {
     uploaded: 0,
     cleaned: 0,
     forecasted: 0,
   };
 
   for (const ds of datasets) {
-    if (ds.status === 'uploaded') per_status.uploaded += 1;
-    else if (ds.status === 'cleaned') per_status.cleaned += 1;
-    else if (ds.status === 'forecasted') per_status.forecasted += 1;
+    if (ds.status === 'uploaded') status_counts.uploaded += 1;
+    else if (ds.status === 'cleaned') status_counts.cleaned += 1;
+    else if (ds.status === 'forecasted') status_counts.forecasted += 1;
   }
 
-  // Dataset berstatus 'uploaded' belum memiliki anomali (anomali baru muncul setelah cleaning)
   const processedDatasets = datasets.filter((d) => d.status !== 'uploaded');
 
   const details = await runWithConcurrencyLimit(
@@ -131,46 +169,47 @@ export async function getDashboardSummary(
     }
   );
 
-  let anomali_pending = 0;
-  let dataset_dengan_pending = 0;
+  let total_anomalies_pending = 0;
   const pendingItems: DashboardTopPendingItem[] = [];
 
   for (const detail of details) {
     if (!detail) continue;
     const pendingCount = detail.anomali?.pending || 0;
     if (pendingCount > 0) {
-      anomali_pending += pendingCount;
-      dataset_dengan_pending += 1;
+      total_anomalies_pending += pendingCount;
       pendingItems.push({
         dataset_id: detail.id,
-        nama: detail.nama,
-        jenis: detail.jenis,
+        dataset_nama: detail.nama,
+        jenis_data: detail.jenis,
         status: detail.status,
-        uploaded_at: detail.uploaded_at,
-        pending: pendingCount,
+        updated_at: detail.uploaded_at,
+        pending_count: pendingCount,
       });
     }
   }
 
-  // Urutkan dari jumlah anomali pending terbanyak, lalu ID terkecil (sesuai ringkasan.py)
-  pendingItems.sort((a, b) => b.pending - a.pending || a.dataset_id - b.dataset_id);
+  pendingItems.sort(
+    (a, b) => b.pending_count - a.pending_count || a.dataset_id - b.dataset_id
+  );
 
   return {
-    jumlah_dataset: datasets.length,
-    per_status,
-    anomali_pending,
-    dataset_dengan_pending,
-    pending_teratas: pendingItems.slice(0, 5),
+    total_datasets: datasets.length,
+    status_counts,
+    total_anomalies_pending,
+    rata_rata_kelengkapan: null,
     rata_rata_kelengkapan_persen: null,
-    terakhir_diperbarui: null,
+    last_sync_timestamp: null,
+    top_pending_anomalies: pendingItems.slice(0, 5),
   };
 }
 
-// Unggah dataset baru (POST /datasets/upload)
+// Unggah dataset baru (POST /datasets/upload) termasuk metadata opsional B-08
 export async function uploadDataset(params: {
   file: File;
   nama?: string;
   jenis: string;
+  instansi_pengelola?: string;
+  deskripsi?: string;
   onProgress?: (percent: number) => void;
 }): Promise<UploadDatasetResponse> {
   const formData = new FormData();
@@ -179,6 +218,12 @@ export async function uploadDataset(params: {
     formData.append('nama', params.nama.trim());
   }
   formData.append('jenis', params.jenis);
+  if (params.instansi_pengelola && params.instansi_pengelola.trim() !== '') {
+    formData.append('instansi_pengelola', params.instansi_pengelola.trim());
+  }
+  if (params.deskripsi && params.deskripsi.trim() !== '') {
+    formData.append('deskripsi', params.deskripsi.trim());
+  }
 
   const response = await apiClient.post<UploadDatasetResponse>(
     '/datasets/upload',
@@ -423,31 +468,36 @@ export async function getDatasetEdits(
   return response.data;
 }
 
-// B-05: Endpoint Grid Data Terpadu dengan Penanda Anomali per Sel
-// TODO(B-05): Aktifkan saklar B05_UNIFIED_DATA_REVIEW_ENDPOINT ketika GET /datasets/{id}/data-review tersedia di backend.
+// B-05: Endpoint Grid Data Terpadu dengan Penanda Anomali per Sel (GET /datasets/{id}/datareview)
 export async function getUnifiedDataReview(
   datasetId: number | string,
   params?: {
+    page?: number;
     limit?: number;
-    offset?: number;
-    status?: AnomalyStatus | null;
-    jenis?: string | null;
-    kolom?: string | null;
-    q?: string | null;
+    status_anomali?: DataReviewAnomalyFilter;
+    sort_by?: string;
+    order?: 'asc' | 'desc';
   }
 ): Promise<UnifiedDataReviewResponse | null> {
   if (!BACKEND_CAPABILITIES.B05_UNIFIED_DATA_REVIEW_ENDPOINT) {
     return null;
   }
+  const queryParams: Record<string, string | number> = {
+    page: params?.page ?? 1,
+    limit: params?.limit ?? 50,
+    status_anomali: params?.status_anomali ?? 'all',
+    sort_by: params?.sort_by ?? 'row_index',
+    order: params?.order ?? 'asc',
+  };
   const response = await apiClient.get<UnifiedDataReviewResponse>(
-    `/datasets/${datasetId}/data-review`,
-    { params }
+    `/datasets/${datasetId}/datareview`,
+    { params: queryParams }
   );
   return response.data;
 }
 
-// B-03: Profil skema kolom permanen dan deskripsi kamus data
-// TODO(B-03): Aktifkan saklar B03_COLUMN_DICTIONARY_ENDPOINT ketika GET /datasets/{id}/columns tersedia di backend.
+// B-03: Profil skema kolom permanen dan deskripsi kamus data (GET /datasets/{id}/columns)
+// Hanya boleh dipanggil untuk dataset yang sudah di-cleaning (mengembalikan 400 DATASET_NOT_CLEANED jika belum).
 export async function getDatasetColumnDictionary(
   datasetId: number | string
 ): Promise<ColumnDictionaryResponse | null> {
@@ -457,20 +507,80 @@ export async function getDatasetColumnDictionary(
   const response = await apiClient.get<ColumnDictionaryResponse>(
     `/datasets/${datasetId}/columns`
   );
+  return Array.isArray(response.data) ? response.data : [];
+}
+
+// B-03: Simpan atau ubah deskripsi kolom (PATCH /datasets/{id}/columns, maks. 1000 karakter)
+export async function patchColumnDescription(
+  datasetId: number | string,
+  payload: PatchColumnDescriptionPayload
+): Promise<PatchColumnDescriptionResponse> {
+  const response = await apiClient.patch<PatchColumnDescriptionResponse>(
+    `/datasets/${datasetId}/columns`,
+    payload
+  );
   return response.data;
 }
 
-// B-10: Unduhan berkas CSV utuh untuk data mentah (v0) dan data bersih
-// TODO(B-10): Aktifkan saklar B10_FULL_CSV_EXPORT_ENDPOINT ketika endpoint export/raw.csv dan clean.csv tersedia.
-export function getExportCsvUrl(
+// B-10: Unduhan berkas CSV utuh untuk data mentah (v0) dan data bersih versi terbaru
+// Wajib menggunakan apiClient (blob) agar header X-API-Key & X-User selalu terkirim.
+export async function downloadDatasetCsv(
   datasetId: number | string,
-  type: 'raw' | 'clean'
-): string | null {
-  if (!BACKEND_CAPABILITIES.B10_FULL_CSV_EXPORT_ENDPOINT) {
-    return null;
+  type: 'raw' | 'clean',
+  options?: {
+    datasetName?: string | null;
+    cleanVersion?: number | null;
   }
-  const base = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
-  return `${base}/datasets/${datasetId}/export/${type}.csv`;
+): Promise<BlobDownloadResult> {
+  if (!BACKEND_CAPABILITIES.B10_FULL_CSV_EXPORT_ENDPOINT) {
+    throw new Error('Fitur ekspor CSV penuh belum diaktifkan pada aplikasi.');
+  }
+
+  const rawStem = (options?.datasetName || `dataset_${datasetId}`)
+    .trim()
+    .replace(/\.(csv|xlsx|xls)$/i, '');
+  const fallbackRawName =
+    type === 'raw'
+      ? `${rawStem}_raw.csv`
+      : `${rawStem}_clean_v${options?.cleanVersion ?? 1}.csv`;
+  const fallbackFilename = sanitizeDownloadFilename(
+    fallbackRawName,
+    type === 'raw' ? `dataset_${datasetId}_raw.csv` : `dataset_${datasetId}_clean.csv`
+  );
+
+  try {
+    const response = await apiClient.get<Blob>(
+      `/datasets/${datasetId}/export/${type}.csv`,
+      {
+        responseType: 'blob',
+        timeout: 60000,
+        skipErrorToast: true,
+      }
+    );
+
+    const contentDisposition =
+      (response.headers?.['content-disposition'] as string | undefined) || null;
+    const filename = extractFilenameFromContentDisposition(
+      contentDisposition,
+      fallbackFilename
+    );
+
+    const blob = response.data;
+    triggerBrowserBlobSave(blob, filename);
+
+    return {
+      filename,
+      sizeBytes: blob.size,
+    };
+  } catch (err: unknown) {
+    const msg = await extractBlobErrorMessage(
+      err,
+      type === 'raw'
+        ? 'Gagal mengunduh berkas CSV data mentah.'
+        : 'Gagal mengunduh berkas CSV data bersih.'
+    );
+    throw new Error(msg);
+  }
 }
 
 // F-17 & B-06: Terapkan Hasil Review (POST /datasets/{id}/apply-review)

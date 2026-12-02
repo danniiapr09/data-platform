@@ -6,6 +6,8 @@
 
 export type AggregationFunction = 'sum' | 'mean' | 'median' | 'min' | 'max';
 
+export type MatrixHierarchyAggregation = AggregationFunction | 'count';
+
 export type SortOrder = 'asc' | 'desc';
 
 /** Statistik 5 angka & deskriptif satu kolom numerik pada GET /datasets/{id}/eda */
@@ -169,7 +171,7 @@ export interface RatioResponse {
   deskripsi: string;
 }
 
-/** Node hierarki untuk kontrak usulan B-07 (GET /datasets/{id}/analysis/hierarchy) */
+/** Node hierarki untuk kontrak B-07 (GET /datasets/{id}/analysis/hierarchy) */
 export interface HierarchyNodeItem {
   name: string;
   value?: number;
@@ -177,25 +179,18 @@ export interface HierarchyNodeItem {
   children?: HierarchyNodeItem[];
 }
 
-/** Respons kontrak usulan B-07: GET /datasets/{id}/analysis/hierarchy */
-export interface HierarchyAnalysisResponse {
-  dataset_id: number;
-  levels: string[];
-  nilai: string;
-  agg: AggregationFunction;
-  root: HierarchyNodeItem;
-}
+/** Respons kontrak B-07: GET /datasets/{id}/analysis/hierarchy (mengembalikan objek root langsung) */
+export type HierarchyAnalysisResponse = HierarchyNodeItem;
 
-/** Respons kontrak usulan B-07: GET /datasets/{id}/analysis/matrix */
+/** Respons kontrak B-07: GET /datasets/{id}/analysis/matrix */
 export interface Matrix2DAnalysisResponse {
-  dataset_id: number;
-  baris: string;
-  kolom: string;
-  nilai: string;
-  agg: AggregationFunction;
-  label_baris: string[];
-  label_kolom: string[];
-  nilai_matriks: Array<Array<number | null>>;
+  row: string;
+  col: string;
+  metric: string | null;
+  agg: MatrixHierarchyAggregation;
+  rows: string[];
+  cols: string[];
+  values: Array<Array<number | null>>;
   min: number | null;
   max: number | null;
 }

@@ -4,7 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -54,10 +57,12 @@ import {
 } from '@/services/datasetService';
 import {
   AnomalyGroupBy,
+  AnomalyItem,
   AnomalyReviewActionStatus,
   AnomalyStatus,
   ApplyReviewResponse,
   CellEditResultItem,
+  DataReviewAnomalyFilter,
   RejectedAnomaliesClassification,
 } from '@/types/dataset';
 import { formatCellValueId, formatNumberId } from '@/utils/formatters';
@@ -136,13 +141,25 @@ export const AnomalyEditorTab: React.FC = () => {
     () => tabMemory.tab2.searchQuery ?? ''
   );
 
-  // State Paginasi Grid (50 atau 100 baris per halaman)
+  // State Paginasi Grid (50 atau 100 baris per halaman) & Pengurutan Server B-05
   const [pageSize, setPageSize] = useState<number>(
     () => tabMemory.tab2.pageSize ?? 50
   );
   const [currentPage, setCurrentPage] = useState<number>(
     () => tabMemory.tab2.currentPage ?? 1
   );
+  const [sortBy, setSortBy] = useState<string>('row_index');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+
+  const handleToggleSort = (column: string) => {
+    setCurrentPage(1);
+    if (sortBy === column) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(column);
+      setSortOrder('asc');
+    }
+  };
 
   useEffect(() => {
     updateTab2({
@@ -293,41 +310,56 @@ export const AnomalyEditorTab: React.FC = () => {
     enabled: Boolean(datasetId),
   });
 
-  // 6. Query Endpoint Terpadu di balik saklar B-05
-  const { data: unifiedReviewData } = useQuery({
+  // 6. Query Endpoint Terpadu di balik saklar B-05 (GET /datasets/{id}/datareview)
+  // Sesuai jawaban produk: pakai /datareview saat filter berbasis status_anomali & sort;
+  // beralih ke Mode Daftar Anomali (/anomalies/items) bila user memilih filter jenis, kolom, pencarian teks, atau ditolak_dibuang.
+  const isB05Active = BACKEND_CAPABILITIES.B05_UNIFIED_DATA_REVIEW_ENDPOINT;
+  const requiresAnomalyListFallbackForFilter =
+    isB05Active &&
+    (Boolean(filterJenis) ||
+      Boolean(filterKolom) ||
+      searchQuery.trim() !== '' ||
+      filterStatus === 'ditolak_dibuang');
+
+  const dataReviewStatusParam: DataReviewAnomalyFilter = useMemo(() => {
+    if (!filterStatus || filterStatus === 'ditolak_dibuang') return 'all';
+    if (filterStatus === 'ditolak_aktif') return 'ditolak';
+    return filterStatus;
+  }, [filterStatus]);
+
+  const {
+    data: unifiedReviewData,
+    isLoading: isUnifiedReviewLoading,
+  } = useQuery({
     queryKey: [
       'dataset-unified-review',
       datasetId,
+      dataset?.versi_bersih,
       currentPage,
       pageSize,
-      backendStatusFilter,
-      filterJenis,
-      filterKolom,
-      searchQuery,
+      dataReviewStatusParam,
+      sortBy,
+      sortOrder,
     ],
     queryFn: () =>
       getUnifiedDataReview(datasetId, {
+        page: currentPage,
         limit: pageSize,
-        offset: (currentPage - 1) * pageSize,
-        status: backendStatusFilter,
-        jenis: filterJenis,
-        kolom: filterKolom,
-        q: searchQuery || null,
+        status_anomali: dataReviewStatusParam,
+        sort_by: sortBy,
+        order: sortOrder,
       }),
-    enabled:
-      Boolean(datasetId) &&
-      hasCleanVersion &&
-      BACKEND_CAPABILITIES.B05_UNIFIED_DATA_REVIEW_ENDPOINT,
+    enabled: Boolean(datasetId) && hasCleanVersion && isB05Active,
   });
 
-  // Daftar nama kolom dari data bersih
+  // Daftar nama kolom dari data bersih (B-05: columns[], B-04: rows[] tanpa row_index)
   const availableColumns = useMemo(() => {
-    const cleanRows = cleanPreviewData?.preview || [];
-    if (cleanRows.length > 0) {
-      return Object.keys(cleanRows[0]);
+    if (unifiedReviewData && unifiedReviewData.columns.length > 0) {
+      return unifiedReviewData.columns;
     }
-    if (unifiedReviewData && unifiedReviewData.rows.length > 0) {
-      return Object.keys(unifiedReviewData.rows[0].data);
+    const cleanRows = cleanPreviewData?.rows || [];
+    if (cleanRows.length > 0) {
+      return Object.keys(cleanRows[0]).filter((k) => k !== 'row_index');
     }
     return [];
   }, [cleanPreviewData, unifiedReviewData]);
@@ -370,9 +402,23 @@ export const AnomalyEditorTab: React.FC = () => {
   // Deteksi kolom bertipe numerik untuk validasi klien pada Popover Inline Editor
   const numericColumnsSet = useMemo(() => {
     const set = new Set<string>(cleanReport?.kolom_diubah_ke_numerik || []);
-    const cleanRows = cleanPreviewData?.preview || [];
+    if (unifiedReviewData && unifiedReviewData.data.length > 0) {
+      for (const col of unifiedReviewData.columns) {
+        const nonNullVals = unifiedReviewData.data
+          .map((r) => r.cells[col]?.value)
+          .filter((v) => v !== null && v !== undefined && v !== '');
+        if (
+          nonNullVals.length > 0 &&
+          nonNullVals.every((v) => typeof v === 'number' && !Number.isNaN(v))
+        ) {
+          set.add(col);
+        }
+      }
+      return set;
+    }
+    const cleanRows = cleanPreviewData?.rows || [];
     if (cleanRows.length > 0) {
-      const cols = Object.keys(cleanRows[0]);
+      const cols = Object.keys(cleanRows[0]).filter((k) => k !== 'row_index');
       for (const col of cols) {
         const nonNullVals = cleanRows
           .map((r) => r[col])
@@ -388,7 +434,7 @@ export const AnomalyEditorTab: React.FC = () => {
       }
     }
     return set;
-  }, [cleanReport, cleanPreviewData]);
+  }, [cleanReport, cleanPreviewData, unifiedReviewData]);
 
   // 8. Query Pratinjau Apply Review (POST /datasets/{id}/apply-review?preview=true)
   // Bebas efek samping di backend (review.py baris 57-68). Dipakai untuk:
@@ -568,9 +614,64 @@ export const AnomalyEditorTab: React.FC = () => {
     };
   }, [allLoadedAnomalies, cumulativeRejectedCount, applyPreviewQueryResult]);
 
-  // PEMETAAN POSISI BARIS KE ROW_INDEX & UJI SILANG ANOMALI (Butir a & Penyesuaian Wajib butir d)
+  // PEMETAAN POSISI BARIS KE ROW_INDEX & UJI SILANG ANOMALI (B-05 / B-04)
   const rowMapping = useMemo(() => {
-    if (!hasCleanVersion || !cleanPreviewData || !boundedAnomaliesData) {
+    if (!hasCleanVersion) {
+      return null;
+    }
+
+    // Jalur utama B-05: Gunakan GET /datasets/{id}/datareview (row_index asli langsung dari server)
+    if (isB05Active) {
+      if (!unifiedReviewData) return null;
+
+      const rowByRowIndex: Record<number, VerifiedCleanRow> = {};
+      const verifiedRows: VerifiedCleanRow[] = unifiedReviewData.data.map(
+        (srvRow, idx) => {
+          const dataObj: Record<string, unknown> = {};
+          const anomaliesByCol: Record<string, AnomalyItem> = {};
+
+          for (const col of unifiedReviewData.columns) {
+            const cell = srvRow.cells[col];
+            dataObj[col] = cell ? cell.value : null;
+            if (cell?.anomaly) {
+              anomaliesByCol[col] = {
+                id: cell.anomaly.id,
+                row_index: srvRow.row_index,
+                baris_di_file_asli: srvRow.row_index + 2,
+                kolom: col,
+                // B-05: anomaly.jenis sementara selalu null dari backend -> aman fallback ''
+                jenis: cell.anomaly.jenis ?? '',
+                alasan: cell.anomaly.pesan,
+                status: cell.anomaly.status,
+              };
+            }
+          }
+
+          const verified: VerifiedCleanRow = {
+            previewIndex: idx,
+            rowIndex: srvRow.row_index,
+            barisDiFileAsli: srvRow.row_index + 2,
+            data: dataObj,
+            anomaliesByCol,
+          };
+          rowByRowIndex[srvRow.row_index] = verified;
+          return verified;
+        }
+      );
+
+      return {
+        isValid: true,
+        method: 'b04_explicit' as const,
+        failureReason: null,
+        verifiedRows,
+        rowByRowIndex,
+        droppedRowIndices: Array.from(
+          rejectedClassification.alreadyDroppedRowIndices
+        ).sort((a, b) => a - b),
+      };
+    }
+
+    if (!cleanPreviewData || !boundedAnomaliesData) {
       return null;
     }
 
@@ -592,14 +693,20 @@ export const AnomalyEditorTab: React.FC = () => {
       };
     }
 
+    // B-04: Pisahkan row_index eksplisit dari kolom data pada rows[]
+    const cleanRowsWithoutIndex = cleanPreviewData.rows.map((row) => {
+      const { row_index: _ignored, ...rest } = row;
+      return rest;
+    });
+    const explicitRowIndices = BACKEND_CAPABILITIES.B04_CLEAN_PREVIEW_ROW_INDEX
+      ? cleanPreviewData.rows.map((row) => row.row_index)
+      : undefined;
+
     return buildVerifiedRowMapping({
-      cleanPreviewRows: cleanPreviewData.preview,
-      explicitRowIndices: BACKEND_CAPABILITIES.B04_CLEAN_PREVIEW_ROW_INDEX
-        ? cleanPreviewData.row_indices
-        : undefined,
+      cleanPreviewRows: cleanRowsWithoutIndex,
+      explicitRowIndices,
       rawPreviewRows: rawPreviewData?.preview,
       barisMentah: dataset?.baris_mentah ?? cleanReport?.baris_awal ?? 0,
-      // Penyesuaian Wajib butir d: Pakai dataset.baris_bersih sebagai sumber jumlah baris bersih terkini
       barisBersih: dataset?.baris_bersih ?? cleanReport?.baris_akhir ?? 0,
       duplikatDihapus: cleanReport?.duplikat_dihapus ?? 0,
       jumlahReviewDiterapkan: dataset?.jumlah_review_diterapkan ?? 0,
@@ -611,6 +718,8 @@ export const AnomalyEditorTab: React.FC = () => {
     });
   }, [
     hasCleanVersion,
+    isB05Active,
+    unifiedReviewData,
     cleanPreviewData,
     rawPreviewData,
     cleanReport,
@@ -620,7 +729,7 @@ export const AnomalyEditorTab: React.FC = () => {
     rejectedClassification.alreadyDroppedRowIndices,
   ]);
 
-  // Helper Penyegaran Terfokus untuk Mutasi Status Anomali Tunggal (menghindari invalidasi query v0 & edits yang tidak berubah)
+  // Helper Penyegaran Terfokus untuk Mutasi Status Anomali Tunggal
   const invalidateAnomalyReviewQueries = async () => {
     await Promise.all([
       queryClient.invalidateQueries({
@@ -631,6 +740,9 @@ export const AnomalyEditorTab: React.FC = () => {
       }),
       queryClient.invalidateQueries({
         queryKey: ['dataset-anomalies-items', datasetId],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['dataset-unified-review', datasetId],
       }),
       queryClient.invalidateQueries({
         queryKey: ['dataset-apply-review-preview', datasetId],
@@ -1025,10 +1137,12 @@ export const AnomalyEditorTab: React.FC = () => {
   ]);
 
   // Filter baris grid terverifikasi (untuk Mode Grid Data Terpadu)
-  // Catatan: Baris yang sudah dibuang tidak ada lagi di clean-preview (grid data bersih aktif).
-  // Jika pengguna memilih filter 'ditolak_dibuang', kita tampilkan daftar anomali yang sudah dibuang tersebut.
+  // Saat B-05 aktif tanpa filter jenis/kolom/pencarian, data sudah dipaginasi & difilter langsung oleh server (/datareview).
   const filteredGridRows: VerifiedCleanRow[] = useMemo(() => {
     if (!rowMapping || !rowMapping.isValid) return [];
+    if (isB05Active) {
+      return rowMapping.verifiedRows;
+    }
     const q = searchQuery.trim().toLowerCase();
 
     return rowMapping.verifiedRows.filter((row) => {
@@ -1063,6 +1177,7 @@ export const AnomalyEditorTab: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     rowMapping,
+    isB05Active,
     filterJenis,
     filterKolom,
     filterStatus,
@@ -1070,15 +1185,28 @@ export const AnomalyEditorTab: React.FC = () => {
     rejectedClassification,
   ]);
 
-  // Baris Grid pada halaman aktif
-  const totalGridPages = Math.max(
-    1,
-    Math.ceil(filteredGridRows.length / pageSize)
-  );
+  // Baris Grid pada halaman aktif (B-05: paginasi server penuh; non-B-05: paginasi klien)
+  const totalGridRowsCount = isB05Active
+    ? unifiedReviewData?.total_rows ?? filteredGridRows.length
+    : filteredGridRows.length;
+
+  const totalGridPages = isB05Active
+    ? Math.max(1, unifiedReviewData?.total_pages ?? 1)
+    : Math.max(1, Math.ceil(filteredGridRows.length / pageSize));
+
   const pagedGridRows = useMemo(() => {
+    if (isB05Active) {
+      return filteredGridRows;
+    }
     const start = (currentPage - 1) * pageSize;
     return filteredGridRows.slice(start, start + pageSize);
-  }, [filteredGridRows, currentPage, pageSize]);
+  }, [isB05Active, filteredGridRows, currentPage, pageSize]);
+
+  // Apakah tampilan utama menggunakan Grid Data Terpadu atau Mode Daftar Anomali
+  const showUnifiedDataGrid =
+    Boolean(rowMapping?.isValid) &&
+    filterStatus !== 'ditolak_dibuang' &&
+    !requiresAnomalyListFallbackForFilter;
 
   // Item Anomali pada halaman aktif (saat berada di Mode Daftar Anomali lokal <= 2.000)
   const totalListPages = isOver2000Anomalies
@@ -1103,9 +1231,9 @@ export const AnomalyEditorTab: React.FC = () => {
   ]);
 
   // Daftar ID anomali yang dapat dicentang pada halaman yang sedang tampil:
-  // Status !== 'diperbaiki' DAN bukan anomali ditolak yang SUDAH DIBUANG (Penyesuaian Wajib butir c)
+  // Status !== 'diperbaiki' DAN bukan anomali ditolak yang SUDAH DIBUANG
   const selectableAnomalyIdsOnPage = useMemo(() => {
-    if (rowMapping?.isValid && filterStatus !== 'ditolak_dibuang') {
+    if (showUnifiedDataGrid) {
       const ids: number[] = [];
       for (const row of pagedGridRows) {
         for (const a of Object.values(row.anomaliesByCol)) {
@@ -1121,8 +1249,7 @@ export const AnomalyEditorTab: React.FC = () => {
       .map((a) => a.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    rowMapping,
-    filterStatus,
+    showUnifiedDataGrid,
     pagedGridRows,
     pagedAnomaliesList,
     rejectedClassification,
@@ -1200,8 +1327,9 @@ export const AnomalyEditorTab: React.FC = () => {
     isDatasetLoading ||
     (hasCleanVersion &&
       (isCleanReportLoading ||
-        isCleanPreviewLoading ||
-        isRawPreviewLoading ||
+        (isB05Active
+          ? isUnifiedReviewLoading
+          : isCleanPreviewLoading || isRawPreviewLoading) ||
         isAnomaliesLoading ||
         isEditsLoading));
 
@@ -1923,7 +2051,8 @@ export const AnomalyEditorTab: React.FC = () => {
             </div>
           )}
 
-          {!isOver2000Anomalies &&
+          {!isB05Active &&
+            !isOver2000Anomalies &&
             rowMapping?.isValid &&
             (dataset?.baris_bersih || 0) > 200 && (
               <div
@@ -1942,10 +2071,8 @@ export const AnomalyEditorTab: React.FC = () => {
               </div>
             )}
 
-          {/* CABANG TAMPILAN UTAMA: MODE GRID DATA TERVERIFIKASI vs MODE DAFTAR ANOMALI (FALLBACK AMAN ATAU FILTER DITOLAK SUDAH DIBUANG) */}
-          {rowMapping &&
-          rowMapping.isValid &&
-          filterStatus !== 'ditolak_dibuang' ? (
+          {/* CABANG TAMPILAN UTAMA: MODE GRID DATA TERVERIFIKASI vs MODE DAFTAR ANOMALI */}
+          {showUnifiedDataGrid ? (
             /* ============================================================================
              * MODE 1: GRID DATA BERSIH TERPADU DENGAN PENANDA WARNA ANOMALI (F-14, F-15)
              * ============================================================================ */
@@ -1969,17 +2096,55 @@ export const AnomalyEditorTab: React.FC = () => {
                             aria-label="Pilih semua anomali di halaman ini"
                             className="w-4 h-4 rounded-cell-input border-border-light dark:border-border-dark text-brand-primary-light focus:ring-brand-primary-light cursor-pointer disabled:opacity-40"
                           />
-                          <span>Baris File</span>
+                          {isB05Active ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSort('row_index')}
+                              className="inline-flex items-center gap-1 uppercase tracking-wider font-bold hover:text-text-primary-light dark:hover:text-text-primary-dark"
+                            >
+                              <span>Baris File</span>
+                              {sortBy === 'row_index' ? (
+                                sortOrder === 'asc' ? (
+                                  <ArrowUp className="w-3.5 h-3.5 text-brand-primary-light dark:text-brand-primary-dark" />
+                                ) : (
+                                  <ArrowDown className="w-3.5 h-3.5 text-brand-primary-light dark:text-brand-primary-dark" />
+                                )
+                              ) : (
+                                <ArrowUpDown className="w-3.5 h-3.5 opacity-50" />
+                              )}
+                            </button>
+                          ) : (
+                            <span>Baris File</span>
+                          )}
                         </div>
                       </th>
 
-                      {/* Kolom Data Dataset */}
+                      {/* Kolom Data Dataset (Sortable via server saat B-05 aktif) */}
                       {availableColumns.map((col) => (
                         <th
                           key={col}
                           className="py-3.5 px-4 whitespace-nowrap font-bold"
                         >
-                          {col}
+                          {isB05Active ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSort(col)}
+                              className="inline-flex items-center gap-1.5 uppercase tracking-wider font-bold hover:text-text-primary-light dark:hover:text-text-primary-dark"
+                            >
+                              <span>{col}</span>
+                              {sortBy === col ? (
+                                sortOrder === 'asc' ? (
+                                  <ArrowUp className="w-3.5 h-3.5 text-brand-primary-light dark:text-brand-primary-dark" />
+                                ) : (
+                                  <ArrowDown className="w-3.5 h-3.5 text-brand-primary-light dark:text-brand-primary-dark" />
+                                )
+                              ) : (
+                                <ArrowUpDown className="w-3.5 h-3.5 opacity-40" />
+                              )}
+                            </button>
+                          ) : (
+                            col
+                          )}
                         </th>
                       ))}
 
@@ -2369,17 +2534,17 @@ export const AnomalyEditorTab: React.FC = () => {
                   <span className="text-text-secondary-light dark:text-text-secondary-dark tabular-numbers">
                     Menampilkan{' '}
                     <strong>
-                      {filteredGridRows.length === 0
+                      {totalGridRowsCount === 0
                         ? 0
                         : (currentPage - 1) * pageSize + 1}
                       –
                       {Math.min(
                         currentPage * pageSize,
-                        filteredGridRows.length
+                        totalGridRowsCount
                       )}
                     </strong>{' '}
                     dari{' '}
-                    <strong>{formatNumberId(filteredGridRows.length, 0)}</strong>{' '}
+                    <strong>{formatNumberId(totalGridRowsCount, 0)}</strong>{' '}
                     baris
                   </span>
 
@@ -2434,6 +2599,21 @@ export const AnomalyEditorTab: React.FC = () => {
                     </div>
                     <p>
                       Baris-baris di bawah ini sudah dikeluarkan dari tabel data bersih aktif melalui penerapan hasil review, namun catatannya tetap tersimpan di tabel anomali backend sebagai jejak audit. Aksi kurasi pada baris yang sudah dibuang dinonaktifkan karena pembatalan status tidak mengembalikan baris yang telah terhapus.
+                    </p>
+                  </div>
+                </div>
+              ) : requiresAnomalyListFallbackForFilter && rowMapping?.isValid ? (
+                <div
+                  role="status"
+                  className="p-4 rounded-card bg-header-light dark:bg-header-dark border border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark flex items-start gap-3"
+                >
+                  <Info className="w-5 h-5 text-brand-cyan flex-shrink-0 mt-0.5" />
+                  <div className="text-xs sm:text-sm space-y-1">
+                    <div className="font-bold text-text-primary-light dark:text-text-primary-dark">
+                      Mode Daftar Anomali Tersaring Aktif
+                    </div>
+                    <p>
+                      Menampilkan daftar anomali terfokus untuk filter jenis, kolom, atau pencarian teks yang sedang aktif agar penyaringan akurat di seluruh dataset. Kosongkan filter tersebut untuk kembali ke tampilan Grid Data Penuh.
                     </p>
                   </div>
                 </div>
