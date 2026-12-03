@@ -16,6 +16,7 @@ class User(Base):
     nama: Mapped[str] = mapped_column(String(100))
     email: Mapped[str] = mapped_column(String(150), unique=True)
     role: Mapped[str] = mapped_column(String(20), default="pegawai")  # admin / pegawai
+    instansi: Mapped[str | None] = mapped_column(String(200), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255))
 
 
