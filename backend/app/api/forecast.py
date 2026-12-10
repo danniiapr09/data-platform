@@ -2,13 +2,13 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, func
 from sqlalchemy.orm import Session
 
 from ..analysis import eda
 from ..db import get_db
 from ..forecasting.baseline import run_forecast
-from ..models import AuditLog, Dataset, Forecast, ProcessingLog
+from ..models import AuditLog, Dataset, Forecast, ProcessingLog, CleanData 
 from .analysis import load_clean_df
 
 router = APIRouter(prefix="/datasets/{dataset_id}/forecast", tags=["forecasting"])
@@ -38,6 +38,8 @@ def _rows(db: Session, dataset_id: int) -> list:
 @router.post("")
 def create_forecast(dataset_id: int, body: ForecastIn, db: Session = Depends(get_db)):
     df = load_clean_df(db, dataset_id)
+    # versi data bersih yang dipakai untuk menghitung forecast ini
+    versi_bersih = db.scalar(select(func.max(CleanData.version)).where(CleanData.dataset_id == dataset_id))
     waktu = body.waktu or eda.detect_time_column(df)
     if not waktu:
         raise HTTPException(400, "Kolom waktu tidak terdeteksi. Isi field 'waktu'.")
@@ -63,7 +65,7 @@ def create_forecast(dataset_id: int, body: ForecastIn, db: Session = Depends(get
                         nilai_prediksi=p["nilai"], batas_bawah=p["bawah"], batas_atas=p["atas"],
                         mae=best["mae"], mape=best["mape"], rmse=best["rmse"]))
     # bagian yang tidak muat di tabel (evaluasi semua model, aktual vs prediksi, catatan) disimpan sebagai JSON
-    detail = {"kolom_waktu": waktu, "horizon": body.horizon,
+    detail = {"versi_bersih": versi_bersih, "kolom_waktu": waktu, "horizon": body.horizon,
               **{k: result[k] for k in ("jumlah_periode", "periode_uji", "model_terbaik",
                                         "evaluasi", "perbandingan_uji", "catatan")}}
     db.add(ProcessingLog(dataset_id=dataset_id, langkah="forecast_report",
@@ -75,7 +77,7 @@ def create_forecast(dataset_id: int, body: ForecastIn, db: Session = Depends(get
     db.add(AuditLog(aksi=f"forecast dataset {dataset_id} ({body.nilai}, {body.agg})"[:200]))
     db.commit()
     return {"dataset_id": dataset_id, "indikator": body.nilai, "agg": body.agg,
-            "kolom_waktu": waktu, **result}
+            "kolom_waktu": waktu, "versi_bersih": versi_bersih, **result}
 
 
 @router.get("")
@@ -106,11 +108,16 @@ def get_forecast_report(dataset_id: int, db: Session = Depends(get_db)):
                      .order_by(ProcessingLog.id.desc()).limit(1)).first()
     detail = json.loads(log.ringkasan) if log else {}
     indikator = rapikan(rows[0])[0]
+    versi_aktif = db.scalar(select(func.max(CleanData.version)).where(CleanData.dataset_id == dataset_id))
+    versi_bersih = detail.get("versi_bersih")   # None untuk forecast lama (dibuat sebelum fitur ini)
     return {
         "dataset_id": dataset_id, "indikator": indikator, "agg": rows[0].agg,
         "dibuat": rows[0].created_at.isoformat(),
         "lengkap": bool(detail),    # false = forecast lama yang dibuat sebelum laporan ikut disimpan
         **detail,
+        "versi_bersih": versi_bersih,
+        "versi_aktif": versi_aktif,
+        "usang": None if versi_bersih is None or versi_aktif is None else versi_bersih < versi_aktif,
         "prediksi": [{"periode": rapikan(r)[1], "nilai": r.nilai_prediksi,
                       "bawah": r.batas_bawah, "atas": r.batas_atas} for r in rows],
     }
