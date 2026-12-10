@@ -465,16 +465,18 @@ export const AnomalyEditorTab: React.FC = () => {
         return { data: res, errorStatus: null, errorDetail: null };
       } catch (err: unknown) {
         const axiosErr = err as {
-          response?: { status?: number; data?: { detail?: string } };
+          response?: { status?: number; data?: { message?: string; detail?: string } };
           localizedMessage?: string;
+          message?: string;
         };
         return {
           data: null,
           errorStatus: axiosErr?.response?.status ?? null,
           errorDetail:
-            axiosErr?.response?.data?.detail ??
             axiosErr?.localizedMessage ??
-            null,
+            axiosErr?.response?.data?.message ??
+            axiosErr?.response?.data?.detail ??
+            (err instanceof Error && err.message ? err.message : null),
         };
       }
     },

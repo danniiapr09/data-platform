@@ -232,12 +232,26 @@ export const BACKEND_CAPABILITIES = {
    *   - `GET /datasets/{dataset_id}/export/raw.csv` (unduhan CSV utuh data mentah v0)
    *   - `GET /datasets/{dataset_id}/export/clean.csv` (unduhan CSV utuh data bersih versi aktif)
    * - Bentuk respons yang diharapkan: Stream berkas `text/csv` dengan header `Content-Disposition: attachment`.
-   * - Status: belum diverifikasi dengan backend.
+   * - Status: sudah tersedia di backend (`backend/app/api/export.py`).
    * - Perilaku saat false: Tombol "Ekspor CSV Cepat" dan "Unduh Data Mentah (v0)" di Tab 1
    *   ditampilkan dalam keadaan nonaktif (`aria-disabled="true"`) disertai tooltip aksesibel
    *   saat hover dan fokus keyboard.
    */
   B10_FULL_CSV_EXPORT_ENDPOINT: true,
+
+  /**
+   * B-11: Endpoint Autentikasi Mandiri dan Profil Pengguna (F-32)
+   * - Endpoint yang tersedia di `backend/app/api/auth.py`:
+   *   - `POST /auth/register` (201) -> `{ user }`
+   *   - `POST /auth/login` (200) -> menyetel HttpOnly cookie `access_token` + `{ user }`
+   *   - `GET /auth/me` (200) -> `{ user }` (401 jika belum login / sesi kedaluwarsa)
+   *   - `POST /auth/logout` (200) -> menghapus cookie `access_token` + `{ status: "ok" }`
+   * - Status: endpoint autentikasi sudah tersedia di backend (`backend/app/api/auth.py` & `auth_service.py`).
+   * - Perilaku saat true: `apiClient` menyertakan `withCredentials: true`, seluruh rute aplikasi
+   *   dilindungi route guard menuju `/login`, identitas user login ditampilkan di header dengan tombol Keluar,
+   *   serta header `X-User`/`X-Role` disinkronkan dari sesi login untuk kompatibilitas audit log backend.
+   */
+  B11_AUTH_ENDPOINTS: true,
 
   /**
    * B-12: Format Terstandar untuk Respon Error HTTP
@@ -260,18 +274,17 @@ export const BACKEND_CAPABILITIES = {
    *   - `POST /datasets/{dataset_id}/forecast`
    *   - `GET /datasets/{dataset_id}/forecast/laporan`
    *   - `GET /datasets/{dataset_id}`
-   * - Bentuk perluasan kontrak yang diharapkan:
+   * - Bentuk perluasan kontrak aktual di `backend/app/api/forecast.py`:
    *   {
    *     ...field_forecast_laporan,
-   *     versi_bersih: number; // versi CleanData yang dipakai saat peramalan dihitung
-   *     is_forecast_stale?: boolean;
+   *     versi_bersih: number | null; // versi CleanData yang dipakai saat peramalan dihitung
+   *     versi_aktif: number | null;  // versi CleanData terbaru saat ini
+   *     usang: boolean | null;       // true jika versi_bersih < versi_aktif, null untuk forecast lama
    *   }
-   * - Status: perbaikan opsional (saat ini `Forecast` dan log `forecast_report` di `forecast.py`
-   *   belum menyimpan nomor `versi_bersih` saat peramalan dihitung).
-   * - Perilaku saat false: Frontend mendeteksi peramalan usang secara persisten dan deterministik
-   *   dari urutan kronologis `GET /datasets/{id}/history` (memeriksa apakah terdapat langkah
-   *   `cleaning`, `edit_data`, atau `apply_review` setelah langkah `forecasting` terakhir).
-   *   Ketika saklar ini diaktifkan (`true`), frontend juga memeriksa `laporan.versi_bersih !== dataset.versi_bersih`.
+   * - Status: sudah tersedia di backend (`backend/app/api/forecast.py`).
+   * - Perilaku saat true: Frontend membaca `usang`, `versi_bersih`, dan `versi_aktif` secara langsung,
+   *   serta hanya menggunakan fallback kronologis `GET /datasets/{id}/history` bila `usang === null`
+   *   (hasil peramalan lama sebelum B-13).
    */
-  B13_FORECAST_DATA_VERSION: false,
+  B13_FORECAST_DATA_VERSION: true,
 } as const;

@@ -14,6 +14,7 @@ import {
 import { BackendStatusBadge } from '@/components/common/BackendStatusBadge';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { Button } from '@/components/common/Button';
+import { UserSessionControls } from '@/components/navigation/UserSessionControls';
 import {
   FormatFileBadge,
   ProcessingStatusBadge,
@@ -104,9 +105,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         <div className="flex flex-wrap items-center gap-2 xl:gap-3 flex-shrink-0">
           <BackendStatusBadge />
           <ThemeToggle />
-          <span className="px-2.5 py-1 rounded-button text-xs font-semibold bg-header-light dark:bg-header-dark text-text-secondary-light dark:text-text-secondary-dark border border-border-light dark:border-border-dark whitespace-nowrap">
-            Admin
-          </span>
+          <UserSessionControls />
           <Button
             variant="primary"
             icon={<Plus className="w-4 h-4" />}

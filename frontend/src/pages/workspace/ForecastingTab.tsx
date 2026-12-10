@@ -70,37 +70,52 @@ function detectStaleForecastFromHistory(
   hasSavedForecast: boolean,
   currentCleanVersion: number | null,
   reportCleanVersion?: number | null,
-  reportExplicitStale?: boolean
+  reportActiveVersion?: number | null,
+  reportUsang?: boolean | null
 ): StaleForecastDetectionResult {
   if (!hasSavedForecast) {
     return { isStale: false, reasonSummary: null, stepsAfterForecast: [] };
   }
 
-  // 1. Jika saklar B13_FORECAST_DATA_VERSION diaktifkan dan backend mengirim versi_bersih pada laporan
+  // 1. Jika saklar B13_FORECAST_DATA_VERSION aktif, prioritaskan kontrak aktual backend (`usang`, `versi_bersih`, `versi_aktif`)
   if (BACKEND_CAPABILITIES.B13_FORECAST_DATA_VERSION) {
-    if (reportExplicitStale === true) {
+    const effectiveActiveVersion = currentCleanVersion ?? reportActiveVersion ?? null;
+
+    if (reportUsang === true) {
+      const reason =
+        reportCleanVersion !== undefined &&
+        reportCleanVersion !== null &&
+        effectiveActiveVersion !== null
+          ? `Peramalan dihitung pada data bersih v${reportCleanVersion}, sedangkan data bersih aktif saat ini sudah berada pada v${effectiveActiveVersion}.`
+          : 'Data bersih telah dimodifikasi setelah peramalan terakhir dihitung.';
       return {
         isStale: true,
-        reasonSummary:
-          'Data bersih telah dimodifikasi setelah peramalan terakhir dihitung.',
+        reasonSummary: reason,
         stepsAfterForecast: [],
       };
     }
+
     if (
       reportCleanVersion !== undefined &&
       reportCleanVersion !== null &&
-      currentCleanVersion !== null &&
-      reportCleanVersion !== currentCleanVersion
+      effectiveActiveVersion !== null &&
+      reportCleanVersion < effectiveActiveVersion
     ) {
       return {
         isStale: true,
-        reasonSummary: `Peramalan dihitung pada data bersih v${reportCleanVersion}, sedangkan data bersih saat ini sudah berada pada v${currentCleanVersion}.`,
+        reasonSummary: `Peramalan dihitung pada data bersih v${reportCleanVersion}, sedangkan data bersih aktif saat ini sudah berada pada v${effectiveActiveVersion}.`,
         stepsAfterForecast: [],
       };
     }
+
+    // Jika backend secara eksplisit menyatakan usang === false dan versi cocok, tidak perlu fallback history
+    if (reportUsang === false) {
+      return { isStale: false, reasonSummary: null, stepsAfterForecast: [] };
+    }
   }
 
-  // 2. Deteksi deterministik dari urutan posisi di dalam daftar GET /datasets/{id}/history
+  // 2. Fallback deterministik dari urutan posisi di dalam daftar GET /datasets/{id}/history
+  //    (dipakai ketika usang === null pada forecast lama sebelum B-13, atau bila saklar B-13 nonaktif)
   if (!historyLogs || historyLogs.length === 0) {
     return { isStale: false, reasonSummary: null, stepsAfterForecast: [] };
   }
@@ -481,7 +496,7 @@ export const ForecastingTab: React.FC = () => {
     ? 'Kolom sumbu waktu tidak tercatat pada laporan lama dan tidak terdeteksi otomatis.'
     : null;
 
-  // Evaluasi Deteksi Peramalan Usang Berbasis Riwayat (Penyesuaian Wajib butir a)
+  // Evaluasi Deteksi Peramalan Usang (B-13: `usang`, `versi_bersih`, `versi_aktif`; fallback ke riwayat bila `usang === null`)
   const staleDetection = useMemo(
     () =>
       detectStaleForecastFromHistory(
@@ -489,14 +504,16 @@ export const ForecastingTab: React.FC = () => {
         hasSavedForecast,
         cleanVersion,
         forecastReport?.versi_bersih,
-        forecastReport?.is_forecast_stale
+        forecastReport?.versi_aktif,
+        forecastReport?.usang
       ),
     [
       historyLogs,
       hasSavedForecast,
       cleanVersion,
       forecastReport?.versi_bersih,
-      forecastReport?.is_forecast_stale,
+      forecastReport?.versi_aktif,
+      forecastReport?.usang,
     ]
   );
 
@@ -578,22 +595,25 @@ export const ForecastingTab: React.FC = () => {
       const axiosErr = err as {
         code?: string;
         localizedMessage?: string;
-        response?: { status?: number; data?: { detail?: unknown } };
+        response?: { status?: number; data?: { message?: unknown; detail?: unknown } };
       };
-      const detail = axiosErr?.response?.data?.detail;
-      if (typeof detail === 'string' && detail.trim() !== '') {
-        setFormSubmitError(detail.trim());
-        return;
-      }
       if (axiosErr?.code === 'ECONNABORTED') {
         setFormSubmitError(
           'Waktu tunggu perhitungan habis (timeout 60 detik). Silakan periksa koneksi atau kurangi horizon.'
         );
         return;
       }
+      if (axiosErr?.localizedMessage) {
+        setFormSubmitError(axiosErr.localizedMessage);
+        return;
+      }
+      const detail = axiosErr?.response?.data?.message || axiosErr?.response?.data?.detail;
+      if (typeof detail === 'string' && detail.trim() !== '') {
+        setFormSubmitError(detail.trim());
+        return;
+      }
       setFormSubmitError(
-        axiosErr?.localizedMessage ||
-          'Gagal menghitung peramalan deret waktu. Pastikan server backend aktif dan parameter valid.'
+        'Gagal menghitung peramalan deret waktu. Pastikan server backend aktif dan parameter valid.'
       );
     },
   });

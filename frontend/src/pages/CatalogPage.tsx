@@ -34,7 +34,8 @@ import {
   normalizeJenisLabel,
 } from '@/utils/formatters';
 
-const MAX_META_LENGTH = 200;
+const MAX_INSTANSI_LENGTH = 200; // Sesuai MetaUpdate.instansi_pengelola di backend/app/api/datasets.py
+const MAX_DESKRIPSI_LENGTH = 1000; // Sesuai MetaUpdate.deskripsi di backend/app/api/datasets.py
 
 export const CatalogPage: React.FC = () => {
   useDocumentTitle('Katalog Dataset');
@@ -569,14 +570,14 @@ export const CatalogPage: React.FC = () => {
             <input
               id="edit-meta-instansi"
               type="text"
-              maxLength={MAX_META_LENGTH}
+              maxLength={MAX_INSTANSI_LENGTH}
               value={metaInstansi}
               onChange={(e) => setMetaInstansi(e.target.value)}
               placeholder="Kosongkan untuk menghapus nilai instansi"
               className="w-full px-3.5 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark min-h-control"
             />
             <p className="text-xs text-text-muted-light dark:text-text-secondary-dark tabular-numbers">
-              Maksimal {MAX_META_LENGTH} karakter ({metaInstansi.trim().length}/{MAX_META_LENGTH}).
+              Maksimal {formatNumberId(MAX_INSTANSI_LENGTH, 0)} karakter ({formatNumberId(metaInstansi.trim().length, 0)}/{formatNumberId(MAX_INSTANSI_LENGTH, 0)}).
             </p>
           </div>
 
@@ -589,15 +590,15 @@ export const CatalogPage: React.FC = () => {
             </label>
             <textarea
               id="edit-meta-deskripsi"
-              rows={3}
-              maxLength={MAX_META_LENGTH}
+              rows={4}
+              maxLength={MAX_DESKRIPSI_LENGTH}
               value={metaDeskripsi}
               onChange={(e) => setMetaDeskripsi(e.target.value)}
               placeholder="Kosongkan untuk menghapus deskripsi"
               className="w-full px-3.5 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark resize-none"
             />
             <p className="text-xs text-text-muted-light dark:text-text-secondary-dark tabular-numbers">
-              Maksimal {MAX_META_LENGTH} karakter ({metaDeskripsi.trim().length}/{MAX_META_LENGTH}).
+              Maksimal {formatNumberId(MAX_DESKRIPSI_LENGTH, 0)} karakter ({formatNumberId(metaDeskripsi.trim().length, 0)}/{formatNumberId(MAX_DESKRIPSI_LENGTH, 0)}).
             </p>
           </div>
 

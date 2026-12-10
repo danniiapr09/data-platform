@@ -2,6 +2,7 @@ import React from 'react';
 import { Outlet, useLocation, useNavigate, NavLink } from 'react-router-dom';
 import { ChevronRight, Plus } from 'lucide-react';
 import { Sidebar } from '@/components/navigation/Sidebar';
+import { UserSessionControls } from '@/components/navigation/UserSessionControls';
 import { BackendStatusBadge } from '@/components/common/BackendStatusBadge';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { Button } from '@/components/common/Button';
@@ -47,9 +48,7 @@ export const MainLayout: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 xl:gap-3 flex-shrink-0">
             <BackendStatusBadge />
             <ThemeToggle />
-            <span className="px-2.5 py-1 rounded-button text-xs font-semibold bg-header-light dark:bg-header-dark text-text-secondary-light dark:text-text-secondary-dark border border-border-light dark:border-border-dark whitespace-nowrap">
-              Admin
-            </span>
+            <UserSessionControls />
             {!location.pathname.startsWith('/unggah') && (
               <Button
                 variant="primary"

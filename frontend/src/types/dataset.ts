@@ -76,16 +76,16 @@ export interface ColumnProfileItem {
   is_time?: boolean;
 }
 
-/** Payload untuk PATCH /datasets/{id}/columns (B-03) */
+/** Payload untuk PATCH /datasets/{id}/columns (B-03: backend mewajibkan deskripsi bertipe string, "" untuk mengosongkan) */
 export interface PatchColumnDescriptionPayload {
   kolom: string;
-  deskripsi: string | null;
+  deskripsi: string;
 }
 
 /** Respons dari PATCH /datasets/{id}/columns (B-03) */
 export interface PatchColumnDescriptionResponse {
   kolom: string;
-  deskripsi: string | null;
+  deskripsi: string;
 }
 
 /** Respons dari POST /datasets/upload */

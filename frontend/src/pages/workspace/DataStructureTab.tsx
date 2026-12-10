@@ -263,7 +263,7 @@ export const DataStructureTab: React.FC = () => {
   const [colDescError, setColDescError] = useState<string | null>(null);
 
   const patchColDescMutation = useMutation({
-    mutationFn: (params: { kolom: string; deskripsi: string | null }) =>
+    mutationFn: (params: { kolom: string; deskripsi: string }) =>
       patchColumnDescription(datasetId, params),
     onSuccess: async (res) => {
       await queryClient.invalidateQueries({
@@ -927,7 +927,7 @@ export const DataStructureTab: React.FC = () => {
                                       }
                                       patchColDescMutation.mutate({
                                         kolom: row.kolom,
-                                        deskripsi: trimmed || null,
+                                        deskripsi: trimmed,
                                       });
                                     }}
                                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-button text-xs font-semibold bg-brand-primary-light text-white dark:bg-brand-cyan dark:text-canvas-dark hover:opacity-90 disabled:opacity-50 min-h-[32px]"

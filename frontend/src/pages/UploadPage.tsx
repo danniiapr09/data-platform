@@ -30,7 +30,7 @@ const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_NAMA_LENGTH = 150; // Sesuai Dataset.nama String(150) di backend/app/models.py
 const MAX_JENIS_LENGTH = 50; // Sesuai Dataset.jenis String(50) di backend/app/models.py
 const MAX_INSTANSI_LENGTH = 200; // Sesuai kontrak B-08 (maks. 200 karakter)
-const MAX_DESKRIPSI_LENGTH = 200; // Batas deskripsi singkat sesuai arahan produk
+const MAX_DESKRIPSI_LENGTH = 1000; // Sesuai MetaUpdate.deskripsi di backend/app/api/datasets.py (maks. 1.000 karakter)
 
 const STANDARD_CATEGORIES = [
   'Pendidikan',
@@ -454,7 +454,7 @@ export const UploadPage: React.FC = () => {
                   className="w-full px-3.5 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark resize-none"
                 />
                 <p className="text-xs text-text-muted-light dark:text-text-secondary-dark tabular-numbers">
-                  Maksimal {MAX_DESKRIPSI_LENGTH} karakter ({deskripsiDataset.trim().length}/{MAX_DESKRIPSI_LENGTH}).
+                  Maksimal {formatNumberId(MAX_DESKRIPSI_LENGTH, 0)} karakter ({formatNumberId(deskripsiDataset.trim().length, 0)}/{formatNumberId(MAX_DESKRIPSI_LENGTH, 0)}).
                 </p>
               </div>
             </div>

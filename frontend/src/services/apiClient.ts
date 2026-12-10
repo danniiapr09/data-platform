@@ -55,6 +55,22 @@ const STANDARD_ERROR_CODE_MESSAGES: Record<string, string> = {
     'Format berkas atau nilai yang dikirim belum sesuai. Silakan periksa kembali data Anda.',
   KESALAHAN_SERVER:
     'Terjadi kendala pada server saat memproses permintaan. Silakan coba beberapa saat lagi atau hubungi administrator.',
+  EMAIL_ALREADY_REGISTERED:
+    'Alamat email ini sudah terdaftar. Silakan masuk menggunakan akun yang sudah ada.',
+  INVALID_CREDENTIALS:
+    'Email atau kata sandi tidak sesuai. Silakan periksa kembali kredensial Anda.',
+  INVALID_EMAIL:
+    'Format alamat email tidak valid. Pastikan penulisan email sudah benar.',
+  EMAIL_DOMAIN_NOT_ALLOWED:
+    'Domain email yang dimasukkan belum diizinkan oleh kebijakan server saat ini.',
+  TOO_MANY_ATTEMPTS:
+    'Terlalu banyak percobaan login yang gagal. Silakan tunggu beberapa menit sebelum mencoba kembali.',
+  NOT_LOGGED_IN:
+    'Anda belum masuk ke dalam sistem. Silakan masuk terlebih dahulu untuk melanjutkan.',
+  SESSION_EXPIRED:
+    'Sesi masuk Anda telah berakhir. Silakan masuk kembali untuk melanjutkan pekerjaan.',
+  INVALID_TOKEN:
+    'Sesi autentikasi tidak valid atau telah kedaluwarsa. Silakan masuk kembali.',
 };
 
 /**
@@ -95,6 +111,14 @@ export function resolveStandardErrorMessage(
         'KONFLIK_DATA',
         'DATA_TIDAK_VALID',
         'KESALAHAN_SERVER',
+        'EMAIL_ALREADY_REGISTERED',
+        'INVALID_CREDENTIALS',
+        'INVALID_EMAIL',
+        'EMAIL_DOMAIN_NOT_ALLOWED',
+        'TOO_MANY_ATTEMPTS',
+        'NOT_LOGGED_IN',
+        'SESSION_EXPIRED',
+        'INVALID_TOKEN',
       ].includes(errorCode);
 
       if (isSpecificCode) {
@@ -184,6 +208,15 @@ export function resolveStandardErrorMessage(
         errorCode,
         errorField,
       };
+    case 429:
+      return {
+        message:
+          rawMessage ||
+          rawDetail ||
+          'Terlalu banyak percobaan dalam waktu singkat. Silakan tunggu beberapa menit sebelum mencoba kembali.',
+        errorCode,
+        errorField,
+      };
     case 500:
       return {
         message:
@@ -207,27 +240,68 @@ export function resolveStandardErrorMessage(
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
+/**
+ * Identitas pengguna aktif di memori (diisi oleh AuthContext saat sesi login aktif)
+ * untuk menyinkronkan header audit `X-User` dan `X-Role` dengan backend.
+ */
+interface ActiveAuthActor {
+  nama: string;
+  email: string;
+  role: string;
+}
+
+let activeAuthActor: ActiveAuthActor | null = null;
+let unauthorizedSessionHandler: ((errorCode?: string) => void) | null = null;
+
+export function setActiveAuthActor(actor: ActiveAuthActor | null): void {
+  activeAuthActor = actor;
+}
+
+export function setUnauthorizedSessionHandler(
+  handler: ((errorCode?: string) => void) | null
+): void {
+  unauthorizedSessionHandler = handler;
+}
+
 export const apiClient = axios.create({
   baseURL,
   timeout: 15000,
+  withCredentials: BACKEND_CAPABILITIES.B11_AUTH_ENDPOINTS,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-// Interseptor Request: Sisipkan X-API-Key, X-User, X-Role jika dikonfigurasi
+// Interseptor Request: Sisipkan X-API-Key serta X-User dan X-Role dari sesi aktif
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const apiKey = import.meta.env.VITE_INTERNAL_API_KEY;
     if (apiKey && String(apiKey).trim() !== '') {
       config.headers.set('X-API-Key', String(apiKey).trim());
     }
-    // Header identitas default pegawai instansi untuk mode pengembangan
-    if (!config.headers.has('X-User')) {
-      config.headers.set('X-User', 'pegawai_instansi');
-    }
-    if (!config.headers.has('X-Role')) {
-      config.headers.set('X-Role', 'admin');
+
+    if (activeAuthActor) {
+      const actorName = (activeAuthActor.nama || activeAuthActor.email || '')
+        .trim()
+        .slice(0, 100);
+      const actorRole = (activeAuthActor.role || 'pegawai')
+        .trim()
+        .toLowerCase()
+        .slice(0, 30);
+      if (!config.headers.has('X-User') && actorName) {
+        config.headers.set('X-User', actorName);
+      }
+      if (!config.headers.has('X-Role') && actorRole) {
+        config.headers.set('X-Role', actorRole);
+      }
+    } else if (!BACKEND_CAPABILITIES.B11_AUTH_ENDPOINTS) {
+      // Fallback identitas mode pengembangan hanya bila B-11 dinonaktifkan
+      if (!config.headers.has('X-User')) {
+        config.headers.set('X-User', 'pegawai_instansi');
+      }
+      if (!config.headers.has('X-Role')) {
+        config.headers.set('X-Role', 'pegawai');
+      }
     }
     return config;
   },
@@ -263,8 +337,26 @@ apiClient.interceptors.response.use(
     localizedErr.errorCode = errorCode;
     localizedErr.errorField = errorField;
 
-    // Tampilkan toast error kecuali untuk polling background /health atau jika skipErrorToast aktif
     const reqUrl = error.config?.url || '';
+    const isAuthEndpoint = reqUrl.startsWith('/auth/');
+    const isSessionAuthError =
+      error.response?.status === 401 &&
+      (!errorCode ||
+        ['NOT_LOGGED_IN', 'SESSION_EXPIRED', 'INVALID_TOKEN', 'BELUM_LOGIN'].includes(
+          errorCode
+        ));
+
+    // Jika sesi kedaluwarsa saat mengakses endpoint non-auth, bersihkan sesi agar route guard mengarahkan ke /login
+    if (
+      BACKEND_CAPABILITIES.B11_AUTH_ENDPOINTS &&
+      isSessionAuthError &&
+      !isAuthEndpoint &&
+      unauthorizedSessionHandler
+    ) {
+      unauthorizedSessionHandler(errorCode);
+    }
+
+    // Tampilkan toast error kecuali untuk polling background /health atau jika skipErrorToast aktif
     const skipToast = Boolean(error.config?.skipErrorToast);
     if (reqUrl !== '/health' && !skipToast) {
       showToast(userMessage, 'error');

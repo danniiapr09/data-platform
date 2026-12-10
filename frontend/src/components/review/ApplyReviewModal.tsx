@@ -107,12 +107,15 @@ export const ApplyReviewModal: React.FC<ApplyReviewModalProps> = ({
       setPreviewData(fresh);
     } catch (err: unknown) {
       const axiosErr = err as {
-        response?: { status?: number; data?: { detail?: string } };
+        response?: { status?: number; data?: { message?: string; detail?: string } };
         localizedMessage?: string;
+        message?: string;
       };
       const serverDetail =
-        axiosErr?.response?.data?.detail ||
         axiosErr?.localizedMessage ||
+        axiosErr?.response?.data?.message ||
+        axiosErr?.response?.data?.detail ||
+        (err instanceof Error && err.message ? err.message : null) ||
         'Gagal memuat pratinjau penerapan hasil review dari server.';
       setPreviewData(null);
       setPreviewError(serverDetail);
@@ -273,12 +276,15 @@ export const ApplyReviewModal: React.FC<ApplyReviewModalProps> = ({
       preCheckPreview = await postApplyReview(datasetId, true);
     } catch (err: unknown) {
       const axiosErr = err as {
-        response?: { status?: number; data?: { detail?: string } };
+        response?: { status?: number; data?: { message?: string; detail?: string } };
         localizedMessage?: string;
+        message?: string;
       };
       const detail =
-        axiosErr?.response?.data?.detail ||
         axiosErr?.localizedMessage ||
+        axiosErr?.response?.data?.message ||
+        axiosErr?.response?.data?.detail ||
+        (err instanceof Error && err.message ? err.message : null) ||
         'Gagal memverifikasi pratinjau terbaru sebelum eksekusi.';
       // Kembali ke Langkah 1 dengan pesan error dan segarkan data induk
       setIsSubmitting(false);
@@ -382,12 +388,15 @@ export const ApplyReviewModal: React.FC<ApplyReviewModalProps> = ({
       // Butir g: Jika POST preview=false mengembalikan error 400 (misalnya sudah diterapkan oleh sesi lain),
       // tampilkan pesan jelas di dalam modal (bukan toast ganda), segarkan data, dan jangan mengulang otomatis.
       const axiosErr = err as {
-        response?: { status?: number; data?: { detail?: string } };
+        response?: { status?: number; data?: { message?: string; detail?: string } };
         localizedMessage?: string;
+        message?: string;
       };
       const serverDetail =
-        axiosErr?.response?.data?.detail ||
         axiosErr?.localizedMessage ||
+        axiosErr?.response?.data?.message ||
+        axiosErr?.response?.data?.detail ||
+        (err instanceof Error && err.message ? err.message : null) ||
         'Gagal menerapkan hasil review ke versi data bersih baru.';
       setIsSubmitting(false);
       setExecutionError(serverDetail);

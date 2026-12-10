@@ -586,12 +586,13 @@ export async function downloadDatasetCsv(
 // F-17 & B-06: Terapkan Hasil Review (POST /datasets/{id}/apply-review)
 // Memakai skipErrorToast: true agar kode status 400 ("Tidak ada baris..." atau "Semua baris akan terbuang...")
 // ditangani secara spesifik di dalam modal dan klasifikasi anomali ditolak tanpa memicu toast error ganda.
-// TODO(B-06): Aktifkan saklar B06_APPLY_REVIEW_DIFF_ROWS ketika backend menyertakan row_json/rows pada preview=true.
+// Guard defensif: jika backend mengembalikan null/kosong (mis. karena bug indentasi preview=true),
+// lempar error Bahasa Indonesia yang edukatif agar UI tidak menampilkan modal kosong.
 export async function postApplyReview(
   datasetId: number | string,
   preview: boolean
 ): Promise<ApplyReviewResponse> {
-  const response = await apiClient.post<ApplyReviewResponse>(
+  const response = await apiClient.post<ApplyReviewResponse | null>(
     `/datasets/${datasetId}/apply-review`,
     null,
     {
@@ -599,5 +600,20 @@ export async function postApplyReview(
       skipErrorToast: true,
     }
   );
-  return response.data;
+  const data = response.data;
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    typeof data.baris_dibuang !== 'number' ||
+    !Array.isArray(data.detail_baris_dibuang)
+  ) {
+    const err = new Error(
+      preview
+        ? 'Server mengembalikan respons pratinjau kosong (tidak valid) untuk Terapkan Hasil Review. Silakan hubungi tim backend untuk memeriksa endpoint apply-review.'
+        : 'Server mengembalikan respons kosong (tidak valid) saat menerapkan hasil review. Muat ulang halaman untuk memastikan status versi data.'
+    ) as Error & { localizedMessage?: string };
+    err.localizedMessage = err.message;
+    throw err;
+  }
+  return data;
 }

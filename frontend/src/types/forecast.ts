@@ -77,9 +77,10 @@ export interface ForecastReportResponse {
   perbandingan_uji?: ForecastHoldoutPoint[];
   prediksi: ForecastPredictionPoint[];
   catatan?: string[];
-  // Field perluasan opsional di balik saklar B-13
+  // Field perluasan kontrak B-13 dari backend/app/api/forecast.py
   versi_bersih?: number | null;
-  is_forecast_stale?: boolean;
+  versi_aktif?: number | null;
+  usang?: boolean | null;
 }
 
 /** Item baris dari GET /datasets/{id}/forecast (fallback jika laporan.lengkap === false) */

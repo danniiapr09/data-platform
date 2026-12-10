@@ -16,10 +16,10 @@ import {
  *   dan unduhan berkas Excel (.xlsx) / CSV (.csv).
  * - Seluruh unduhan wajib melalui `apiClient` (`responseType: 'blob'`) agar header
  *   autentikasi (`X-API-Key`, `X-User`, `X-Role`) selalu terkirim.
- * - Mendukung pembacaan nama berkas dari `Content-Disposition` (termasuk `filename*`)
+ * - Mendukung pembacaan nama berkas dari `Content-Disposition` (termasuk `filename*`,
+ *   sudah diekspos oleh CORS backend via `expose_headers=["Content-Disposition"]` — B-14)
  *   dengan pembersihan pemisah path, pembatasan panjang maksimal 80 karakter, dan
- *   fallback deterministik (`laporan_dataset_{id}.xlsx` / `forecast_dataset_{id}.csv`)
- *   ketika CORS backend belum menyertakan `expose_headers=["Content-Disposition"]` (B-14).
+ *   fallback deterministik (`laporan_dataset_{id}.xlsx` / `forecast_dataset_{id}.csv`).
  * - Membaca pesan error JSON yang terbungkus di dalam `Blob` ketika unduhan gagal,
  *   serta membebaskan `URL.revokeObjectURL` segera setelah unduhan selesai.
  */
@@ -79,9 +79,7 @@ export function sanitizeDownloadFilename(
 
 /**
  * Mengekstrak nama berkas dari header `Content-Disposition` (mendukung RFC 5987 `filename*`
- * maupun `filename="..."`).
- * // TODO(B-14): Tambahkan expose_headers=["Content-Disposition"] pada CORSMiddleware di backend/app/main.py
- * // agar browser mengizinkan pembacaan header Content-Disposition lintas origin.
+ * maupun `filename="..."`). Header telah diekspos oleh CORSMiddleware di `backend/app/main.py` (B-14).
  */
 export function extractFilenameFromContentDisposition(
   contentDisposition: string | null | undefined,
