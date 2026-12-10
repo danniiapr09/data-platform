@@ -32,7 +32,8 @@ register_error_handlers(app)
 # Origin frontend yang boleh memanggil API ini. Ubah lewat env CORS_ORIGINS (pisah dengan koma).
 origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",")
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in origins],
-                   allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+                   allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["Content-Disposition"])
 
 # Semua endpoint data dikunci dengan X-API-Key (aktif kalau INTERNAL_API_KEY diisi). /health tetap terbuka.
 guard = [Depends(require_api_key)]
