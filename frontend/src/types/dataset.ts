@@ -17,13 +17,14 @@ export interface DatasetDimensions {
   total_kolom: number | null;
 }
 
-/** Item dari GET /datasets (termasuk metadata katalog B-08) */
+/** Item dari GET /datasets (termasuk metadata katalog B-08 & status soft delete) */
 export interface DatasetListItem {
   id: number;
   nama: string;
   jenis: string;
   status: DatasetProcessingStatus;
   uploaded_at: string;
+  deleted_at?: string | null;
   file_size?: string | null;
   file_size_bytes?: number | null;
   sheet_name?: string | null;
@@ -31,6 +32,36 @@ export interface DatasetListItem {
   deskripsi?: string | null;
   dimensi?: DatasetDimensions | null;
   anomali_pending?: number;
+}
+
+/** Parameter query untuk GET /datasets terpaginasi */
+export interface DatasetListQueryParams {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  status?: DatasetProcessingStatus;
+  include_deleted?: boolean;
+}
+
+/** Respons terpaginasi dari GET /datasets */
+export interface DatasetListResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  data: DatasetListItem[];
+}
+
+/** Respons dari DELETE /datasets/{id} (soft delete) */
+export interface DeleteDatasetResponse {
+  dataset_id: number;
+  status: string;
+  deleted_at: string | null;
+}
+
+/** Respons dari POST /datasets/{id}/restore */
+export interface RestoreDatasetResponse {
+  dataset_id: number;
+  status: string;
 }
 
 /** Payload untuk PATCH /datasets/{id}/meta (B-08) */
@@ -272,10 +303,10 @@ export interface DataEditsListResponse {
   data: DataEditHistoryItem[];
 }
 
-/** Penanda anomali per sel pada GET /datasets/{id}/datareview (B-05) */
+/** Penanda anomali per sel atau level baris pada GET /datasets/{id}/datareview (B-05) */
 export interface DataReviewCellAnomaly {
   id: number;
-  /** Sementara selalu null dari backend; gunakan `pesan` untuk keterangan anomali */
+  /** Kategori anomali dari backend: format | duplikat | outlier | kosong */
   jenis: string | null;
   status: AnomalyStatus;
   pesan: string;
@@ -290,6 +321,8 @@ export interface DataReviewCell {
 /** Baris data pada GET /datasets/{id}/datareview (B-05) */
 export interface UnifiedDataReviewRow {
   row_index: number;
+  /** Anomali level baris (kolom='*', mis. duplikat mode flag) jika ada */
+  row_anomaly?: DataReviewCellAnomaly | null;
   cells: Record<string, DataReviewCell>;
 }
 

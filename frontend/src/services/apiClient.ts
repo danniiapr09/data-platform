@@ -1,4 +1,4 @@
-import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosError } from 'axios';
 import { ApiErrorDetail, LocalizedApiError } from '@/types/api';
 import { showToast } from '@/components/common/Toast';
 import { BACKEND_CAPABILITIES } from '@/config/backendCapabilities';
@@ -152,10 +152,6 @@ export function resolveStandardErrorMessage(
   }
 
   // Fallback format lama atau status HTTP
-  const configuredApiKey = import.meta.env.VITE_INTERNAL_API_KEY;
-  const isApiKeyEmpty =
-    !configuredApiKey || String(configuredApiKey).trim() === '';
-
   switch (status) {
     case 400:
       return {
@@ -168,9 +164,10 @@ export function resolveStandardErrorMessage(
       };
     case 401:
       return {
-        message: isApiKeyEmpty
-          ? 'Akses belum terverifikasi. Silakan hubungi administrator untuk mengaktifkan kunci akses aplikasi.'
-          : 'Verifikasi akses ditolak oleh server. Periksa kembali kredensial akses atau hubungi administrator.',
+        message:
+          rawMessage ||
+          rawDetail ||
+          'Sesi masuk Anda belum terverifikasi atau telah berakhir. Silakan masuk kembali.',
         errorCode,
         errorField,
       };
@@ -240,22 +237,7 @@ export function resolveStandardErrorMessage(
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
-/**
- * Identitas pengguna aktif di memori (diisi oleh AuthContext saat sesi login aktif)
- * untuk menyinkronkan header audit `X-User` dan `X-Role` dengan backend.
- */
-interface ActiveAuthActor {
-  nama: string;
-  email: string;
-  role: string;
-}
-
-let activeAuthActor: ActiveAuthActor | null = null;
 let unauthorizedSessionHandler: ((errorCode?: string) => void) | null = null;
-
-export function setActiveAuthActor(actor: ActiveAuthActor | null): void {
-  activeAuthActor = actor;
-}
 
 export function setUnauthorizedSessionHandler(
   handler: ((errorCode?: string) => void) | null
@@ -266,49 +248,11 @@ export function setUnauthorizedSessionHandler(
 export const apiClient = axios.create({
   baseURL,
   timeout: 15000,
-  withCredentials: BACKEND_CAPABILITIES.B11_AUTH_ENDPOINTS,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
-
-// Interseptor Request: Sisipkan X-API-Key serta X-User dan X-Role dari sesi aktif
-apiClient.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    const apiKey = import.meta.env.VITE_INTERNAL_API_KEY;
-    if (apiKey && String(apiKey).trim() !== '') {
-      config.headers.set('X-API-Key', String(apiKey).trim());
-    }
-
-    if (activeAuthActor) {
-      const actorName = (activeAuthActor.nama || activeAuthActor.email || '')
-        .trim()
-        .slice(0, 100);
-      const actorRole = (activeAuthActor.role || 'pegawai')
-        .trim()
-        .toLowerCase()
-        .slice(0, 30);
-      if (!config.headers.has('X-User') && actorName) {
-        config.headers.set('X-User', actorName);
-      }
-      if (!config.headers.has('X-Role') && actorRole) {
-        config.headers.set('X-Role', actorRole);
-      }
-    } else if (!BACKEND_CAPABILITIES.B11_AUTH_ENDPOINTS) {
-      // Fallback identitas mode pengembangan hanya bila B-11 dinonaktifkan
-      if (!config.headers.has('X-User')) {
-        config.headers.set('X-User', 'pegawai_instansi');
-      }
-      if (!config.headers.has('X-Role')) {
-        config.headers.set('X-Role', 'pegawai');
-      }
-    }
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
-  }
-);
 
 // Interseptor Response: Tangani error global dengan pesan Bahasa Indonesia yang edukatif
 apiClient.interceptors.response.use(

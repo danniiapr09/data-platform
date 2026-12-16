@@ -19,9 +19,3 @@ export interface LocalizedApiError extends Error {
   errorCode?: string;
   errorField?: string | null;
 }
-
-export interface ActorHeaders {
-  apiKey?: string;
-  user?: string;
-  role?: string;
-}

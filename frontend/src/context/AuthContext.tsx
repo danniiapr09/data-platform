@@ -9,10 +9,7 @@ import React, {
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { BACKEND_CAPABILITIES } from '@/config/backendCapabilities';
-import {
-  setActiveAuthActor,
-  setUnauthorizedSessionHandler,
-} from '@/services/apiClient';
+import { setUnauthorizedSessionHandler } from '@/services/apiClient';
 import { fetchCurrentUser, logoutUser } from '@/services/authService';
 import { AuthUser } from '@/types/auth';
 import { showToast } from '@/components/common/Toast';
@@ -46,13 +43,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setUser(nextUser);
     if (nextUser) {
       handledUnauthorizedRef.current = false;
-      setActiveAuthActor({
-        nama: nextUser.nama,
-        email: nextUser.email,
-        role: nextUser.role,
-      });
-    } else {
-      setActiveAuthActor(null);
     }
   }, []);
 

@@ -26,15 +26,18 @@ import {
   DataEditsListResponse,
   DataReviewAnomalyFilter,
   DatasetDetail,
-  DatasetListItem,
+  DatasetListQueryParams,
+  DatasetListResponse,
   DatasetMetaUpdatePayload,
   DatasetMetaUpdateResponse,
   DatasetPreviewResponse,
+  DeleteDatasetResponse,
   HistoryLogItem,
   PatchColumnDescriptionPayload,
   PatchColumnDescriptionResponse,
   PatchDataPayload,
   PatchDataResponse,
+  RestoreDatasetResponse,
   ReviewSingleAnomalyResponse,
   RunCleanResponse,
   UnifiedDataReviewResponse,
@@ -48,12 +51,34 @@ import {
 
 export const MAX_ANOMALIES_BATCH_LOAD = 2000;
 
-// B-08: Mengambil daftar katalog seluruh dataset (GET /datasets)
-// TODO(B-08): Manfaatkan metadata format, file_size_bytes, sheet_name, jumlah_baris, jumlah_kolom,
-// dan anomali_pending langsung dari GET /datasets ketika saklar B08_CATALOG_EXTENDED_METADATA aktif.
-export async function getDatasets(): Promise<DatasetListItem[]> {
-  const response = await apiClient.get<DatasetListItem[]>('/datasets');
-  return response.data;
+// B-08: Mengambil daftar katalog dataset terpaginasi (GET /datasets)
+export async function getDatasets(
+  params?: DatasetListQueryParams
+): Promise<DatasetListResponse> {
+  const queryParams: Record<string, string | number | boolean> = {
+    limit: params?.limit ?? 20,
+    offset: params?.offset ?? 0,
+  };
+  if (params?.search && params.search.trim() !== '') {
+    queryParams.search = params.search.trim();
+  }
+  if (params?.status) {
+    queryParams.status = params.status;
+  }
+  if (params?.include_deleted !== undefined) {
+    queryParams.include_deleted = params.include_deleted;
+  }
+
+  const response = await apiClient.get<DatasetListResponse>('/datasets', {
+    params: queryParams,
+  });
+  const payload = response.data;
+  return {
+    total: typeof payload?.total === 'number' ? payload.total : 0,
+    limit: typeof payload?.limit === 'number' ? payload.limit : Number(queryParams.limit),
+    offset: typeof payload?.offset === 'number' ? payload.offset : Number(queryParams.offset),
+    data: Array.isArray(payload?.data) ? payload.data : [],
+  };
 }
 
 // Mengambil ringkasan detail satu dataset (GET /datasets/{id})
@@ -101,6 +126,31 @@ export async function patchDatasetMeta(
   return response.data;
 }
 
+// Soft delete dataset (DELETE /datasets/{id})
+// Memakai skipErrorToast: true agar status 403 ditangani dengan pesan edukatif tanpa toast ganda.
+export async function deleteDataset(
+  datasetId: number | string
+): Promise<DeleteDatasetResponse> {
+  const response = await apiClient.delete<DeleteDatasetResponse>(
+    `/datasets/${datasetId}`,
+    { skipErrorToast: true }
+  );
+  return response.data;
+}
+
+// Pulihkan dataset terhapus (POST /datasets/{id}/restore)
+// Memakai skipErrorToast: true agar status 403 ditangani dengan pesan edukatif tanpa toast ganda.
+export async function restoreDataset(
+  datasetId: number | string
+): Promise<RestoreDatasetResponse> {
+  const response = await apiClient.post<RestoreDatasetResponse>(
+    `/datasets/${datasetId}/restore`,
+    null,
+    { skipErrorToast: true }
+  );
+  return response.data;
+}
+
 // B-01 & B-09: Ringkasan metrik Beranda eksekutif (GET /ringkasan)
 export async function getDashboardSummary(
   queryClient?: QueryClient
@@ -128,13 +178,15 @@ export async function getDashboardSummary(
   }
 
   // Fallback saat B-01 bernilai false: susun dari GET /datasets + GET /datasets/{id} (maks. 5 paralel)
-  const datasets = queryClient
+  const fallbackParams: DatasetListQueryParams = { limit: 200, offset: 0 };
+  const datasetsRes = queryClient
     ? await queryClient.fetchQuery({
-        queryKey: ['datasets'],
-        queryFn: getDatasets,
+        queryKey: ['datasets', fallbackParams],
+        queryFn: () => getDatasets(fallbackParams),
         staleTime: 1000 * 30,
       })
-    : await getDatasets();
+    : await getDatasets(fallbackParams);
+  const datasets = datasetsRes.data;
 
   const status_counts = {
     uploaded: 0,
@@ -523,7 +575,7 @@ export async function patchColumnDescription(
 }
 
 // B-10: Unduhan berkas CSV utuh untuk data mentah (v0) dan data bersih versi terbaru
-// Wajib menggunakan apiClient (blob) agar header X-API-Key & X-User selalu terkirim.
+// Wajib menggunakan apiClient (blob) agar cookie sesi JWT (withCredentials: true) selalu terkirim.
 export async function downloadDatasetCsv(
   datasetId: number | string,
   type: 'raw' | 'clean',

@@ -14,8 +14,8 @@ import {
  * Ketentuan teknis:
  * - Timeout khusus 60.000 ms (60 detik) HANYA untuk panggilan perhitungan peramalan
  *   dan unduhan berkas Excel (.xlsx) / CSV (.csv).
- * - Seluruh unduhan wajib melalui `apiClient` (`responseType: 'blob'`) agar header
- *   autentikasi (`X-API-Key`, `X-User`, `X-Role`) selalu terkirim.
+ * - Seluruh unduhan wajib melalui `apiClient` (`responseType: 'blob'`) agar cookie
+ *   sesi JWT (`withCredentials: true`) selalu terkirim.
  * - Mendukung pembacaan nama berkas dari `Content-Disposition` (termasuk `filename*`,
  *   sudah diekspos oleh CORS backend via `expose_headers=["Content-Disposition"]` — B-14)
  *   dengan pembersihan pemisah path, pembatasan panjang maksimal 80 karakter, dan
@@ -208,7 +208,7 @@ export async function extractBlobErrorMessage(
   if (status === 401) {
     return (
       axiosErr.localizedMessage ||
-      'Autentikasi gagal (401): Kunci API tidak cocok atau belum dikonfigurasi.'
+      'Sesi masuk Anda belum terverifikasi atau telah berakhir (401). Silakan masuk kembali.'
     );
   }
   if (status === 404) {

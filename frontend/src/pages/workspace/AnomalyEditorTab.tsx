@@ -79,6 +79,47 @@ type FilterStatusOption =
   | 'diperbaiki'
   | null;
 
+/** Pemetaan kategori `anomaly.jenis` (B-05) ke label Bahasa Indonesia & kelas token design-system.md */
+function getAnomalyJenisBadgeMeta(jenis: string | null | undefined): {
+  label: string;
+  className: string;
+} | null {
+  const normalized = (jenis || '').trim().toLowerCase();
+  if (!normalized) return null;
+  switch (normalized) {
+    case 'format':
+      return {
+        label: 'Format',
+        className:
+          'bg-brand-cyan/15 text-brand-primary-light dark:text-brand-primary-dark border-brand-cyan/30',
+      };
+    case 'duplikat':
+      return {
+        label: 'Duplikat',
+        className:
+          'bg-brand-violet/15 text-brand-violet dark:text-brand-violet border-brand-violet/30',
+      };
+    case 'outlier':
+      return {
+        label: 'Outlier',
+        className:
+          'bg-anomaly-danger-bg-light dark:bg-anomaly-danger-bg-dark text-anomaly-danger-text-light dark:text-anomaly-danger-text-dark border-anomaly-danger-text-light/30 dark:border-anomaly-danger-text-dark/40',
+      };
+    case 'kosong':
+      return {
+        label: 'Kosong',
+        className:
+          'bg-anomaly-warning-bg-light dark:bg-anomaly-warning-bg-dark text-anomaly-warning-text-light dark:text-anomaly-warning-text-dark border-anomaly-warning-text-light/30 dark:border-anomaly-warning-text-dark/40',
+      };
+    default:
+      return {
+        label: normalized.charAt(0).toUpperCase() + normalized.slice(1),
+        className:
+          'bg-header-light dark:bg-header-dark text-text-secondary-light dark:text-text-secondary-dark border-border-light dark:border-border-dark',
+      };
+  }
+}
+
 interface BulkFilterConfirmationState {
   status: 'diterima' | 'ditolak';
   jenis: string | null;
@@ -641,12 +682,28 @@ export const AnomalyEditorTab: React.FC = () => {
                 row_index: srvRow.row_index,
                 baris_di_file_asli: srvRow.row_index + 2,
                 kolom: col,
-                // B-05: anomaly.jenis sementara selalu null dari backend -> aman fallback ''
                 jenis: cell.anomaly.jenis ?? '',
                 alasan: cell.anomaly.pesan,
                 status: cell.anomaly.status,
               };
             }
+          }
+
+          // B-05: Tangkap anomali level baris (kolom='*', mis. duplikat mode flag)
+          const rawRowAnomaly =
+            srvRow.row_anomaly ?? srvRow.cells['*']?.anomaly ?? null;
+          let rowAnomalyItem: AnomalyItem | null = null;
+          if (rawRowAnomaly) {
+            rowAnomalyItem = {
+              id: rawRowAnomaly.id,
+              row_index: srvRow.row_index,
+              baris_di_file_asli: srvRow.row_index + 2,
+              kolom: '*',
+              jenis: rawRowAnomaly.jenis ?? '',
+              alasan: rawRowAnomaly.pesan,
+              status: rawRowAnomaly.status,
+            };
+            anomaliesByCol['*'] = rowAnomalyItem;
           }
 
           const verified: VerifiedCleanRow = {
@@ -655,6 +712,7 @@ export const AnomalyEditorTab: React.FC = () => {
             barisDiFileAsli: srvRow.row_index + 2,
             data: dataObj,
             anomaliesByCol,
+            rowAnomaly: rowAnomalyItem,
           };
           rowByRowIndex[srvRow.row_index] = verified;
           return verified;
@@ -2170,6 +2228,11 @@ export const AnomalyEditorTab: React.FC = () => {
                     ) : (
                       pagedGridRows.map((row) => {
                         const rowAnomalies = Object.values(row.anomaliesByCol);
+                        const rowAnomaly =
+                          row.rowAnomaly ?? row.anomaliesByCol['*'] ?? null;
+                        const rowAnomalyJenisBadge = rowAnomaly
+                          ? getAnomalyJenisBadgeMeta(rowAnomaly.jenis)
+                          : null;
                         const selectableRowAnomalyIds = rowAnomalies
                           .filter((a) => a.status !== 'diperbaiki')
                           .map((a) => a.id);
@@ -2183,61 +2246,123 @@ export const AnomalyEditorTab: React.FC = () => {
                           rowAnomalies.length > 0 &&
                           rowAnomalies.every((a) => a.status === 'ditolak');
 
+                        // Highlight level baris bila memiliki row_anomaly (kolom='*')
+                        const rowHighlightClass = allRowRejected
+                          ? 'bg-anomaly-danger-bg-light/30 dark:bg-anomaly-danger-bg-dark/30'
+                          : rowAnomaly
+                          ? rowAnomaly.status === 'ditolak'
+                            ? 'bg-anomaly-danger-bg-light/30 dark:bg-anomaly-danger-bg-dark/30'
+                            : rowAnomaly.status === 'diterima'
+                            ? 'bg-anomaly-success-bg-light/30 dark:bg-anomaly-success-bg-dark/25'
+                            : rowAnomaly.status === 'diperbaiki'
+                            ? 'bg-modified-bg-light/35 dark:bg-modified-bg-dark/35'
+                            : 'bg-anomaly-warning-bg-light/40 dark:bg-anomaly-warning-bg-dark/30'
+                          : 'hover:bg-canvas-light dark:hover:bg-canvas-dark/50';
+
+                        const stickyCellBgClass = allRowRejected
+                          ? 'bg-anomaly-danger-bg-light dark:bg-anomaly-danger-bg-dark'
+                          : rowAnomaly
+                          ? rowAnomaly.status === 'ditolak'
+                            ? 'bg-anomaly-danger-bg-light dark:bg-anomaly-danger-bg-dark border-l-audit border-l-anomaly-danger-text-light dark:border-l-anomaly-danger-text-dark'
+                            : rowAnomaly.status === 'diterima'
+                            ? 'bg-anomaly-success-bg-light dark:bg-anomaly-success-bg-dark border-l-audit border-l-anomaly-success-text-light dark:border-l-anomaly-success-text-dark'
+                            : rowAnomaly.status === 'diperbaiki'
+                            ? 'bg-modified-bg-light dark:bg-modified-bg-dark border-l-audit border-l-modified-border-light dark:border-l-modified-border-dark'
+                            : 'bg-anomaly-warning-bg-light dark:bg-anomaly-warning-bg-dark border-l-audit border-l-anomaly-warning-text-light dark:border-l-anomaly-warning-text-dark'
+                          : 'bg-surface-light dark:bg-surface-dark';
+
+                        const rowAnomalyStatusLabel = rowAnomaly
+                          ? rowAnomaly.status === 'diterima'
+                            ? 'Diterima'
+                            : rowAnomaly.status === 'ditolak'
+                            ? 'Ditolak'
+                            : rowAnomaly.status === 'diperbaiki'
+                            ? 'Diperbaiki'
+                            : 'Pending'
+                          : null;
+
                         return (
                           <tr
                             key={row.rowIndex}
-                            className={`transition-colors ${
-                              allRowRejected
-                                ? 'bg-anomaly-danger-bg-light/30 dark:bg-anomaly-danger-bg-dark/30'
-                                : 'hover:bg-canvas-light dark:hover:bg-canvas-dark/50'
-                            }`}
+                            className={`transition-colors ${rowHighlightClass}`}
                           >
-                            {/* Kolom Sticky 1: Checkbox + Baris File (#barisDiFileAsli) */}
+                            {/* Kolom Sticky 1: Checkbox + Baris File (#barisDiFileAsli) + Indikator Anomali Level Baris (*) */}
                             <td
-                              className={`py-3 px-4 sticky left-0 z-10 border-r border-border-light dark:border-border-dark whitespace-nowrap align-top ${
-                                allRowRejected
-                                  ? 'bg-anomaly-danger-bg-light dark:bg-anomaly-danger-bg-dark'
-                                  : 'bg-surface-light dark:bg-surface-dark'
-                              }`}
-                              title={`Baris ke-${row.barisDiFileAsli} pada berkas asli`}
+                              className={`py-3 px-4 sticky left-0 z-10 border-r border-border-light dark:border-border-dark whitespace-nowrap align-top ${stickyCellBgClass}`}
+                              title={
+                                rowAnomaly
+                                  ? `Baris ke-${row.barisDiFileAsli} (Anomali baris: ${rowAnomaly.alasan})`
+                                  : `Baris ke-${row.barisDiFileAsli} pada berkas asli`
+                              }
                             >
-                              <div className="flex items-center gap-2.5">
-                                <input
-                                  type="checkbox"
-                                  checked={isRowChecked}
-                                  disabled={
-                                    selectableRowAnomalyIds.length === 0
-                                  }
-                                  onChange={() =>
-                                    handleToggleRowAnomaliesSelection(
-                                      selectableRowAnomalyIds
-                                    )
-                                  }
-                                  aria-label={`Pilih anomali pada baris file ${row.barisDiFileAsli}`}
-                                  className="w-4 h-4 rounded-cell-input border-border-light dark:border-border-dark text-brand-primary-light focus:ring-brand-primary-light cursor-pointer disabled:opacity-30"
-                                />
-                                <span
-                                  className={`text-xs font-bold ${
-                                    allRowRejected
-                                      ? 'line-through text-anomaly-danger-text-light dark:text-anomaly-danger-text-dark'
-                                      : 'text-text-secondary-light dark:text-text-secondary-dark'
-                                  }`}
-                                >
-                                  #{row.barisDiFileAsli}
-                                </span>
+                              <div className="space-y-1.5">
+                                <div className="flex items-center gap-2.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={isRowChecked}
+                                    disabled={
+                                      selectableRowAnomalyIds.length === 0
+                                    }
+                                    onChange={() =>
+                                      handleToggleRowAnomaliesSelection(
+                                        selectableRowAnomalyIds
+                                      )
+                                    }
+                                    aria-label={`Pilih anomali pada baris file ${row.barisDiFileAsli}`}
+                                    className="w-4 h-4 rounded-cell-input border-border-light dark:border-border-dark text-brand-primary-light focus:ring-brand-primary-light cursor-pointer disabled:opacity-30"
+                                  />
+                                  <span
+                                    className={`text-xs font-bold ${
+                                      allRowRejected
+                                        ? 'line-through text-anomaly-danger-text-light dark:text-anomaly-danger-text-dark'
+                                        : 'text-text-secondary-light dark:text-text-secondary-dark'
+                                    }`}
+                                  >
+                                    #{row.barisDiFileAsli}
+                                  </span>
+                                </div>
+
+                                {rowAnomaly && (
+                                  <div className="flex flex-col gap-1 font-sans text-[11px] leading-tight max-w-[180px]">
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-[10px] text-text-primary-light dark:text-text-primary-dark">
+                                        {rowAnomaly.status === 'ditolak' ? (
+                                          <X className="w-3 h-3 text-anomaly-danger-text-light dark:text-anomaly-danger-text-dark" />
+                                        ) : rowAnomaly.status === 'diterima' ? (
+                                          <Check className="w-3 h-3 text-anomaly-success-text-light dark:text-anomaly-success-text-dark" />
+                                        ) : (
+                                          <AlertTriangle className="w-3 h-3 text-anomaly-warning-text-light dark:text-anomaly-warning-text-dark" />
+                                        )}
+                                        <span>Baris [{rowAnomalyStatusLabel}]</span>
+                                      </span>
+                                      {rowAnomalyJenisBadge && (
+                                        <span
+                                          className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${rowAnomalyJenisBadge.className}`}
+                                        >
+                                          {rowAnomalyJenisBadge.label}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <span className="font-mono text-[10px] text-text-secondary-light dark:text-text-secondary-dark whitespace-normal">
+                                      {rowAnomaly.alasan}
+                                    </span>
+                                  </div>
+                                )}
                               </div>
                             </td>
 
-                            {/* Sel-sel Data per Kolom */}
+                            {/* Sel-sel Data per Kolom (Dipisahkan tegas dari rowAnomaly agar edit sel tidak pernah terpicu oleh '*') */}
                             {availableColumns.map((col) => {
-                              const cellAnomaly =
-                                row.anomaliesByCol[col] ||
-                                row.anomaliesByCol['*'];
+                              const cellAnomaly = row.anomaliesByCol[col];
                               const cellVal = row.data[col];
                               const isNumericCol = numericColumnsSet.has(col);
                               const isEditingThisCell =
                                 cellAnomaly !== undefined &&
+                                cellAnomaly.kolom !== '*' &&
                                 activeEditAnomalyId === cellAnomaly.id;
+                              const cellJenisBadge = cellAnomaly
+                                ? getAnomalyJenisBadgeMeta(cellAnomaly.jenis)
+                                : null;
 
                               // Kelas visual status anomali sesuai token design-system.md + penanda non-warna
                               let cellStateClasses =
@@ -2298,10 +2423,10 @@ export const AnomalyEditorTab: React.FC = () => {
                                       <span>{formatCellValueId(cellVal)}</span>
                                     </div>
 
-                                    {/* Alasan anomali apa adanya dari backend + badge status non-warna */}
+                                    {/* Alasan anomali apa adanya dari backend + badge kategori jenis + badge status non-warna */}
                                     {cellAnomaly && (
                                       <div
-                                        className={`flex flex-col gap-0.5 text-[11px] font-sans leading-tight ${
+                                        className={`flex flex-col gap-1 text-[11px] font-sans leading-tight ${
                                           isNumericCol
                                             ? 'items-end'
                                             : 'items-start'
@@ -2310,9 +2435,24 @@ export const AnomalyEditorTab: React.FC = () => {
                                         <span className="font-mono opacity-90 whitespace-normal max-w-[240px]">
                                           {cellAnomaly.alasan}
                                         </span>
-                                        <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-[10px]">
-                                          [{statusLabelText}]
-                                        </span>
+                                        <div
+                                          className={`flex flex-wrap items-center gap-1.5 ${
+                                            isNumericCol
+                                              ? 'justify-end'
+                                              : 'justify-start'
+                                          }`}
+                                        >
+                                          {cellJenisBadge && (
+                                            <span
+                                              className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${cellJenisBadge.className}`}
+                                            >
+                                              {cellJenisBadge.label}
+                                            </span>
+                                          )}
+                                          <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-[10px]">
+                                            [{statusLabelText}]
+                                          </span>
+                                        </div>
                                       </div>
                                     )}
                                   </div>
@@ -2353,9 +2493,12 @@ export const AnomalyEditorTab: React.FC = () => {
                                       key={anom.id}
                                       className="flex flex-wrap items-center justify-end gap-1.5"
                                     >
-                                      {rowAnomalies.length > 1 && (
+                                      {(rowAnomalies.length > 1 ||
+                                        anom.kolom === '*') && (
                                         <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-header-light dark:bg-header-dark text-text-secondary-light dark:text-text-secondary-dark">
-                                          {anom.kolom}:
+                                          {anom.kolom === '*'
+                                            ? '(Seluruh baris)'
+                                            : `${anom.kolom}:`}
                                         </span>
                                       )}
 

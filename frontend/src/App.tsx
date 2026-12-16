@@ -43,13 +43,20 @@ const TabSuspenseFallback: React.FC<{ label: string }> = ({ label }) => (
   </div>
 );
 
-// Inisialisasi React Query Client terpusat
+// Inisialisasi React Query Client terpusat (nonaktifkan retry otomatis untuk 401/403/404)
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: true,
       staleTime: 1000 * 30, // 30 detik
-      retry: 1,
+      retry: (failureCount, error) => {
+        const status = (error as { response?: { status?: number } })?.response
+          ?.status;
+        if (status === 401 || status === 403 || status === 404) {
+          return false;
+        }
+        return failureCount < 1;
+      },
     },
   },
 });

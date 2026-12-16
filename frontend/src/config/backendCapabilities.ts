@@ -249,7 +249,7 @@ export const BACKEND_CAPABILITIES = {
    * - Status: endpoint autentikasi sudah tersedia di backend (`backend/app/api/auth.py` & `auth_service.py`).
    * - Perilaku saat true: `apiClient` menyertakan `withCredentials: true`, seluruh rute aplikasi
    *   dilindungi route guard menuju `/login`, identitas user login ditampilkan di header dengan tombol Keluar,
-   *   serta header `X-User`/`X-Role` disinkronkan dari sesi login untuk kompatibilitas audit log backend.
+   *   dan identitas audit dibaca langsung dari token JWT di cookie `HttpOnly` oleh backend.
    */
   B11_AUTH_ENDPOINTS: true,
 

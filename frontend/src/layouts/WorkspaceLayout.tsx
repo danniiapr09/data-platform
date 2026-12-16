@@ -80,8 +80,14 @@ export const WorkspaceLayout: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['dataset-forecast-trend', datasetId] });
   };
 
+  const errorStatus = (error as { response?: { status?: number } })?.response
+    ?.status;
+  const isNotFoundOrForbidden = errorStatus === 404 || errorStatus === 403;
+
   const errorMessage = !isValidDatasetId
     ? `ID dataset "${datasetId}" tidak valid. Gunakan ID numerik dataset yang terdaftar di Katalog Dataset.`
+    : isNotFoundOrForbidden
+    ? 'Dataset tidak ditemukan atau tidak tersedia untuk akun Anda. Pastikan dataset masih terdaftar di Katalog Dataset akun ini.'
     : (error as Error & { localizedMessage?: string })?.localizedMessage ||
       'Gagal memuat informasi dataset. Pastikan dataset masih tersedia dan server aktif.';
 
@@ -111,6 +117,8 @@ export const WorkspaceLayout: React.FC = () => {
                 <h2 className="text-base font-bold text-text-primary-light dark:text-text-primary-dark">
                   {!isValidDatasetId
                     ? 'ID Dataset Tidak Valid'
+                    : isNotFoundOrForbidden
+                    ? 'Dataset Tidak Ditemukan'
                     : 'Tidak Dapat Memuat Workspace Dataset'}
                 </h2>
                 <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark mt-1">

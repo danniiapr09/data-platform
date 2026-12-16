@@ -1,6 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   AlertTriangle,
   Building2,
@@ -12,7 +17,9 @@ import {
   ExternalLink,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
+  Trash2,
   UploadCloud,
   X,
 } from 'lucide-react';
@@ -25,8 +32,17 @@ import {
 } from '@/components/common/StatusBadge';
 import { BACKEND_CAPABILITIES } from '@/config/backendCapabilities';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { getDatasets, patchDatasetMeta } from '@/services/datasetService';
-import { DatasetListItem } from '@/types/dataset';
+import {
+  deleteDataset,
+  getDatasets,
+  patchDatasetMeta,
+  restoreDataset,
+} from '@/services/datasetService';
+import {
+  DatasetListItem,
+  DatasetListQueryParams,
+  DatasetProcessingStatus,
+} from '@/types/dataset';
 import {
   formatDateTimeId,
   formatFileSizeId,
@@ -43,10 +59,27 @@ export const CatalogPage: React.FC = () => {
   const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [jenisFilter, setJenisFilter] = useState<string>('ALL');
-  const [pageSize, setPageSize] = useState<number>(10);
+  const [includeDeleted, setIncludeDeleted] = useState<boolean>(false);
+  const [pageSize, setPageSize] = useState<number>(20);
   const [currentPage, setCurrentPage] = useState<number>(1);
+
+  // State modal konfirmasi soft delete (DELETE /datasets/{id})
+  const [deletingDataset, setDeletingDataset] =
+    useState<DatasetListItem | null>(null);
+  const [restoringDatasetId, setRestoringDatasetId] = useState<number | null>(
+    null
+  );
+
+  // Debounce pencarian server-side (~300 ms) agar tidak membanjiri API per ketukan
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   // State modal edit metadata katalog (B-08: PATCH /datasets/{id}/meta)
   const [editingMetaDataset, setEditingMetaDataset] =
@@ -77,23 +110,111 @@ export const CatalogPage: React.FC = () => {
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (datasetId: number) => deleteDataset(datasetId),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['datasets'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] }),
+      ]);
+      showToast(
+        'Dataset berhasil dihapus sementara. Anda masih dapat memulihkannya dengan mengaktifkan opsi dataset terhapus.',
+        'success'
+      );
+      setDeletingDataset(null);
+    },
+    onError: (err: unknown) => {
+      const apiErr = err as {
+        response?: { status?: number };
+        localizedMessage?: string;
+      };
+      if (apiErr?.response?.status === 403) {
+        showToast(
+          'Penghapusan dataset belum diizinkan oleh kebijakan akses server saat ini (403). Hubungi pengelola sistem jika Anda memerlukan izin hapus.',
+          'error'
+        );
+      } else {
+        showToast(
+          apiErr?.localizedMessage || 'Gagal menghapus dataset.',
+          'error'
+        );
+      }
+      setDeletingDataset(null);
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: (datasetId: number) => restoreDataset(datasetId),
+    onMutate: (datasetId) => {
+      setRestoringDatasetId(datasetId);
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['datasets'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] }),
+      ]);
+      showToast('Dataset berhasil dipulihkan ke daftar aktif.', 'success');
+    },
+    onError: (err: unknown) => {
+      const apiErr = err as {
+        response?: { status?: number };
+        localizedMessage?: string;
+      };
+      if (apiErr?.response?.status === 403) {
+        showToast(
+          'Pemulihan dataset belum diizinkan oleh kebijakan akses server saat ini (403). Hubungi pengelola sistem jika Anda memerlukan izin pulihkan.',
+          'error'
+        );
+      } else {
+        showToast(
+          apiErr?.localizedMessage || 'Gagal memulihkan dataset.',
+          'error'
+        );
+      }
+    },
+    onSettled: () => {
+      setRestoringDatasetId(null);
+    },
+  });
+
+  const queryParams = useMemo<DatasetListQueryParams>(
+    () => ({
+      limit: pageSize,
+      offset: (currentPage - 1) * pageSize,
+      search: debouncedSearch || undefined,
+      status:
+        statusFilter !== 'ALL'
+          ? (statusFilter as DatasetProcessingStatus)
+          : undefined,
+      include_deleted: includeDeleted,
+    }),
+    [pageSize, currentPage, debouncedSearch, statusFilter, includeDeleted]
+  );
+
   const {
-    data: datasets = [],
+    data: datasetsResponse,
     isLoading,
     isFetching,
     isError,
     error,
     refetch,
   } = useQuery({
-    queryKey: ['datasets'],
-    queryFn: getDatasets,
+    queryKey: ['datasets', queryParams],
+    queryFn: () => getDatasets(queryParams),
+    placeholderData: keepPreviousData,
   });
+
+  const datasets = useMemo(
+    () => datasetsResponse?.data ?? [],
+    [datasetsResponse]
+  );
+  const totalDatasets = datasetsResponse?.total ?? 0;
 
   const errorMessage =
     (error as Error & { localizedMessage?: string })?.localizedMessage ||
     'Gagal memuat daftar katalog dataset dari server backend.';
 
-  // Daftar kategori unik yang telah dinormalisasi huruf kapitalnya (Title Case)
+  // Daftar kategori unik pada halaman aktif yang telah dinormalisasi (Title Case)
   const uniqueCategories = useMemo(() => {
     const set = new Set<string>();
     for (const ds of datasets) {
@@ -102,42 +223,39 @@ export const CatalogPage: React.FC = () => {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
   }, [datasets]);
 
-  // Penyaringan sisi klien berdasarkan nama, status, dan kategori jenis data
-  const filteredDatasets = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return datasets.filter((ds) => {
-      const normalizedJenis = normalizeJenisLabel(ds.jenis);
-      const matchSearch =
-        !q ||
-        ds.nama.toLowerCase().includes(q) ||
-        normalizedJenis.toLowerCase().includes(q) ||
-        (ds.instansi_pengelola || '').toLowerCase().includes(q) ||
-        (ds.deskripsi || '').toLowerCase().includes(q);
-      const matchStatus =
-        statusFilter === 'ALL' || ds.status.toLowerCase() === statusFilter.toLowerCase();
-      const matchJenis =
-        jenisFilter === 'ALL' || normalizedJenis === jenisFilter;
-      return matchSearch && matchStatus && matchJenis;
-    });
-  }, [datasets, searchQuery, statusFilter, jenisFilter]);
+  // Penyaringan kategori jenis pada halaman aktif (backend belum menyediakan query param `jenis`)
+  const visibleDatasets = useMemo(() => {
+    if (jenisFilter === 'ALL') return datasets;
+    return datasets.filter(
+      (ds) => normalizeJenisLabel(ds.jenis) === jenisFilter
+    );
+  }, [datasets, jenisFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredDatasets.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(totalDatasets / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
 
-  const paginatedDatasets = useMemo(() => {
-    const start = (safeCurrentPage - 1) * pageSize;
-    return filteredDatasets.slice(start, start + pageSize);
-  }, [filteredDatasets, safeCurrentPage, pageSize]);
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
 
   const handleResetFilters = () => {
     setSearchQuery('');
+    setDebouncedSearch('');
     setStatusFilter('ALL');
     setJenisFilter('ALL');
+    setIncludeDeleted(false);
     setCurrentPage(1);
   };
 
   const hasActiveFilter =
-    searchQuery.trim() !== '' || statusFilter !== 'ALL' || jenisFilter !== 'ALL';
+    searchQuery.trim() !== '' ||
+    statusFilter !== 'ALL' ||
+    jenisFilter !== 'ALL' ||
+    includeDeleted;
+  const hasServerFilter =
+    debouncedSearch !== '' || statusFilter !== 'ALL' || includeDeleted;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -149,7 +267,8 @@ export const CatalogPage: React.FC = () => {
               Katalog Dataset
             </h1>
             <span className="px-3 py-1 rounded-full text-xs font-semibold tabular-numbers bg-brand-primary-light/10 dark:bg-brand-primary-dark/15 text-brand-primary-light dark:text-brand-primary-dark">
-              {formatNumberId(datasets.length, 0)} Dataset Terdaftar
+              {formatNumberId(totalDatasets, 0)} Dataset{' '}
+              {hasServerFilter ? 'Ditemukan' : 'Terdaftar'}
             </span>
           </div>
           <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark mt-1">
@@ -200,8 +319,9 @@ export const CatalogPage: React.FC = () => {
         </div>
       )}
 
-      {/* Bilah Pencarian & Filter Sisi Klien (F-05) */}
-      <div className="p-4 rounded-card bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark flex flex-wrap items-center gap-4">
+      {/* Bilah Pencarian & Filter Server-Side (F-05) */}
+      <div className="p-4 rounded-card bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark space-y-3">
+        <div className="flex flex-wrap items-center gap-4">
         <div className="relative flex-1 min-w-[240px]">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted-light dark:text-text-secondary-dark" />
           <input
@@ -211,7 +331,7 @@ export const CatalogPage: React.FC = () => {
               setSearchQuery(e.target.value);
               setCurrentPage(1);
             }}
-            placeholder="Cari nama dataset atau jenis data..."
+            placeholder="Cari nama dataset..."
             aria-label="Cari nama dataset"
             className="w-full pl-10 pr-4 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark min-h-control"
           />
@@ -234,9 +354,7 @@ export const CatalogPage: React.FC = () => {
               }}
               className="px-3 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark min-h-control"
             >
-              <option value="ALL">
-                Semua Status ({formatNumberId(datasets.length, 0)})
-              </option>
+              <option value="ALL">Semua Status</option>
               <option value="uploaded">Uploaded</option>
               <option value="cleaned">Cleaned</option>
               <option value="forecasted">Forecasted</option>
@@ -255,8 +373,8 @@ export const CatalogPage: React.FC = () => {
               value={jenisFilter}
               onChange={(e) => {
                 setJenisFilter(e.target.value);
-                setCurrentPage(1);
               }}
+              title="Penyaringan jenis data berlaku pada halaman aktif"
               className="px-3 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark min-h-control"
             >
               <option value="ALL">Semua Kategori</option>
@@ -268,6 +386,25 @@ export const CatalogPage: React.FC = () => {
             </select>
           </div>
 
+          <label
+            htmlFor="toggle-include-deleted"
+            className="inline-flex items-center gap-2 px-3 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark cursor-pointer select-none min-h-control"
+          >
+            <input
+              id="toggle-include-deleted"
+              type="checkbox"
+              checked={includeDeleted}
+              onChange={(e) => {
+                setIncludeDeleted(e.target.checked);
+                setCurrentPage(1);
+              }}
+              className="w-4 h-4 rounded-cell-input border-border-light dark:border-border-dark text-brand-primary-light focus:ring-brand-primary-light cursor-pointer"
+            />
+            <span className="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark">
+              Sertakan dataset terhapus
+            </span>
+          </label>
+
           {hasActiveFilter && (
             <Button
               variant="secondary"
@@ -278,6 +415,10 @@ export const CatalogPage: React.FC = () => {
             </Button>
           )}
         </div>
+        </div>
+        <p className="text-xs text-text-muted-light dark:text-text-secondary-dark">
+          Pencarian nama dan filter status diproses di server. Filter jenis menyaring daftar pada halaman aktif.
+        </p>
       </div>
 
       {/* Tabel Katalog Dataset (F-04) */}
@@ -285,7 +426,7 @@ export const CatalogPage: React.FC = () => {
         <div className="p-12 rounded-card bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-center text-sm text-text-muted-light dark:text-text-secondary-dark">
           Memuat daftar katalog dataset...
         </div>
-      ) : !isError && datasets.length === 0 ? (
+      ) : !isError && totalDatasets === 0 && !hasServerFilter ? (
         /* Kondisi Kosong (Empty State) jika belum ada dataset */
         <div className="p-12 rounded-card bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-center space-y-4">
           <div className="w-14 h-14 rounded-full bg-header-light dark:bg-header-dark text-brand-primary-light dark:text-brand-primary-dark mx-auto flex items-center justify-center">
@@ -309,7 +450,7 @@ export const CatalogPage: React.FC = () => {
             </Button>
           </div>
         </div>
-      ) : filteredDatasets.length === 0 ? (
+      ) : visibleDatasets.length === 0 ? (
         <div className="p-10 rounded-card bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-center space-y-3">
           <p className="text-sm font-medium text-text-primary-light dark:text-text-primary-dark">
             Tidak ada dataset yang cocok dengan pencarian atau filter yang dipilih.
@@ -334,14 +475,21 @@ export const CatalogPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-light dark:divide-border-dark text-sm">
-                {paginatedDatasets.map((ds) => {
+                {visibleDatasets.map((ds) => {
                   const hasExtendedMeta =
                     BACKEND_CAPABILITIES.B08_CATALOG_EXTENDED_METADATA;
+                  const isDeleted = Boolean(ds.deleted_at);
+                  const isRestoringThis =
+                    restoreMutation.isPending && restoringDatasetId === ds.id;
 
                   return (
                     <tr
                       key={ds.id}
-                      className="hover:bg-canvas-light dark:hover:bg-canvas-dark/50 transition-colors"
+                      className={`transition-colors ${
+                        isDeleted
+                          ? 'bg-anomaly-danger-bg-light/25 dark:bg-anomaly-danger-bg-dark/20'
+                          : 'hover:bg-canvas-light dark:hover:bg-canvas-dark/50'
+                      }`}
                     >
                       {/* Nama Dataset + Badge Format Berkas + Instansi/Deskripsi (B-08) */}
                       <td className="py-3.5 px-5 max-w-sm">
@@ -351,10 +499,29 @@ export const CatalogPage: React.FC = () => {
                           </div>
                           <div className="min-w-0 space-y-1">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-mono font-semibold text-text-primary-light dark:text-text-primary-dark break-all">
+                              <span
+                                className={`font-mono font-semibold break-all ${
+                                  isDeleted
+                                    ? 'line-through text-text-secondary-light dark:text-text-secondary-dark'
+                                    : 'text-text-primary-light dark:text-text-primary-dark'
+                                }`}
+                              >
                                 {ds.nama}
                               </span>
                               <FormatFileBadge namaDataset={ds.nama} />
+                              {isDeleted && (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-anomaly-danger-bg-light dark:bg-anomaly-danger-bg-dark text-anomaly-danger-text-light dark:text-anomaly-danger-text-dark border border-anomaly-danger-text-light/30 dark:border-anomaly-danger-text-dark/40"
+                                  title={
+                                    ds.deleted_at
+                                      ? `Dihapus pada ${formatDateTimeId(ds.deleted_at)}`
+                                      : 'Dataset terhapus'
+                                  }
+                                >
+                                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                  <span>Terhapus</span>
+                                </span>
+                              )}
                               {hasExtendedMeta && ds.sheet_name && (
                                 <span
                                   className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-header-light dark:bg-header-dark text-text-secondary-light dark:text-text-secondary-dark border border-border-light dark:border-border-dark"
@@ -364,6 +531,11 @@ export const CatalogPage: React.FC = () => {
                                 </span>
                               )}
                             </div>
+                            {isDeleted && ds.deleted_at && (
+                              <p className="text-xs font-mono text-anomaly-danger-text-light dark:text-anomaly-danger-text-dark">
+                                Dihapus: {formatDateTimeId(ds.deleted_at)}
+                              </p>
+                            )}
                             {hasExtendedMeta && (
                               <div className="text-xs text-text-secondary-light dark:text-text-secondary-dark space-y-0.5">
                                 <div className="flex items-center gap-1.5">
@@ -458,13 +630,14 @@ export const CatalogPage: React.FC = () => {
                         {formatDateTimeId(ds.uploaded_at)}
                       </td>
 
-                      {/* Tombol Aksi Edit Metadata (B-08) & Buka Workspace */}
+                      {/* Tombol Aksi Edit Metadata (B-08), Buka Workspace, Hapus / Pulihkan */}
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
                           {hasExtendedMeta && (
                             <Button
                               variant="secondary"
                               icon={<Edit3 className="w-4 h-4" />}
+                              disabled={isDeleted}
                               onClick={() => openEditMetaModal(ds)}
                             >
                               Info
@@ -473,12 +646,37 @@ export const CatalogPage: React.FC = () => {
                           <Button
                             variant="secondary"
                             icon={<ExternalLink className="w-4 h-4" />}
+                            disabled={isDeleted}
                             onClick={() =>
                               navigate(`/workspace/${ds.id}/data-struktur`)
                             }
                           >
                             Buka Workspace
                           </Button>
+                          {isDeleted ? (
+                            <Button
+                              variant="primary"
+                              icon={
+                                isRestoringThis ? (
+                                  <RefreshCw className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <RotateCcw className="w-4 h-4" />
+                                )
+                              }
+                              disabled={restoreMutation.isPending}
+                              onClick={() => restoreMutation.mutate(ds.id)}
+                            >
+                              {isRestoringThis ? 'Memulihkan...' : 'Pulihkan'}
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="danger"
+                              icon={<Trash2 className="w-4 h-4" />}
+                              onClick={() => setDeletingDataset(ds)}
+                            >
+                              Hapus
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -488,7 +686,7 @@ export const CatalogPage: React.FC = () => {
             </table>
           </div>
 
-          {/* Kontrol Paginasi Sisi Klien */}
+          {/* Kontrol Paginasi Server-Side */}
           <div className="px-5 py-3.5 bg-header-light/40 dark:bg-header-dark/40 border-t border-border-light dark:border-border-dark flex flex-wrap items-center justify-between gap-4 text-xs text-text-secondary-light dark:text-text-secondary-dark">
             <div className="flex items-center gap-2">
               <label htmlFor="page-size-select">Tampilkan:</label>
@@ -502,11 +700,11 @@ export const CatalogPage: React.FC = () => {
                 className="px-2.5 py-1.5 text-sm rounded-input border border-border-light dark:border-border-dark bg-surface-light dark:bg-surface-dark text-text-primary-light dark:text-text-primary-dark min-h-control"
               >
                 <option value={10}>10 baris</option>
-                <option value={25}>25 baris</option>
+                <option value={20}>20 baris</option>
                 <option value={50}>50 baris</option>
               </select>
               <span className="tabular-numbers">
-                per halaman (Total: {formatNumberId(filteredDatasets.length, 0)}{' '}
+                per halaman (Total: {formatNumberId(totalDatasets, 0)}{' '}
                 dataset)
               </span>
             </div>
@@ -620,6 +818,65 @@ export const CatalogPage: React.FC = () => {
             </Button>
           </div>
         </form>
+      </AccessibleModalDialog>
+
+      {/* Modal Konfirmasi Soft Delete Dataset (DELETE /datasets/{id}) */}
+      <AccessibleModalDialog
+        isOpen={Boolean(deletingDataset)}
+        onClose={() => {
+          if (!deleteMutation.isPending) {
+            setDeletingDataset(null);
+          }
+        }}
+        title="Hapus Dataset Sementara"
+        subtitle={deletingDataset?.nama}
+        maxWidthClassName="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-button bg-anomaly-warning-bg-light dark:bg-anomaly-warning-bg-dark border border-anomaly-warning-text-light/30 dark:border-anomaly-warning-text-dark/40 text-anomaly-warning-text-light dark:text-anomaly-warning-text-dark text-sm flex items-start gap-2.5">
+            <AlertTriangle
+              className="w-4 h-4 flex-shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <p className="leading-relaxed">
+              Dataset{' '}
+              <strong className="font-mono">{deletingDataset?.nama}</strong>{' '}
+              akan disembunyikan dari katalog aktif. Data tetap tersimpan di
+              server dan dapat dipulihkan kembali melalui opsi{' '}
+              <strong>Sertakan dataset terhapus</strong>.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-border-light dark:border-border-dark">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={deleteMutation.isPending}
+              onClick={() => setDeletingDataset(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              icon={
+                deleteMutation.isPending ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )
+              }
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (deletingDataset) {
+                  deleteMutation.mutate(deletingDataset.id);
+                }
+              }}
+            >
+              {deleteMutation.isPending ? 'Menghapus...' : 'Hapus Dataset'}
+            </Button>
+          </div>
+        </div>
       </AccessibleModalDialog>
     </div>
   );

@@ -475,7 +475,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                             ? 'login-email-error'
                             : undefined
                         }
-                        placeholder="nama@instansi.go.id"
+                        placeholder="nama@email.com"
                         className="w-full pl-10 pr-3.5 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark min-h-control"
                       />
                     </div>
@@ -656,7 +656,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                             ? 'register-email-error'
                             : undefined
                         }
-                        placeholder="nama@instansi.go.id"
+                        placeholder="nama@email.com"
                         className="w-full pl-10 pr-3.5 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark min-h-control"
                       />
                     </div>

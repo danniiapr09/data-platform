@@ -55,7 +55,7 @@ interface AccessibleCsvExportButtonProps {
 }
 
 /**
- * Tombol ekspor CSV penuh (B-10) menggunakan unduhan blob berheader X-API-Key.
+ * Tombol ekspor CSV penuh (B-10) menggunakan unduhan blob dengan sesi cookie JWT.
  * Menonaktifkan ekspor data bersih bila dataset belum di-cleaning (menghindari 400 DATASET_NOT_CLEANED).
  */
 const AccessibleCsvExportButton: React.FC<AccessibleCsvExportButtonProps> = ({
@@ -244,16 +244,16 @@ export const DataStructureTab: React.FC = () => {
   });
 
   // Query daftar katalog untuk melengkapi ukuran file / instansi (B-08) jika GET /datasets/{id} belum menyertakannya
-  const { data: catalogDatasets } = useQuery({
-    queryKey: ['datasets'],
-    queryFn: getDatasets,
+  const { data: catalogDatasetsRes } = useQuery({
+    queryKey: ['datasets', { limit: 200, offset: 0 }],
+    queryFn: () => getDatasets({ limit: 200, offset: 0 }),
     enabled: BACKEND_CAPABILITIES.B08_CATALOG_EXTENDED_METADATA,
     staleTime: 1000 * 60,
   });
 
   const catalogMeta = useMemo(
-    () => catalogDatasets?.find((d) => String(d.id) === datasetId) || null,
-    [catalogDatasets, datasetId]
+    () => catalogDatasetsRes?.data.find((d) => String(d.id) === datasetId) || null,
+    [catalogDatasetsRes, datasetId]
   );
 
   // State inline edit deskripsi kolom (B-03: PATCH /datasets/{id}/columns, maks. 1000 karakter)

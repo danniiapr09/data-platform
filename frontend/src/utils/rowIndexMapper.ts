@@ -66,6 +66,8 @@ export interface VerifiedCleanRow {
   data: Record<string, unknown>;
   /** Peta anomali per nama kolom pada baris ini (termasuk '*' jika ada anomali tingkat baris) */
   anomaliesByCol: Record<string, AnomalyItem>;
+  /** Anomali tingkat seluruh baris (kolom='*', mis. duplikat mode flag) bila ada */
+  rowAnomaly?: AnomalyItem | null;
 }
 
 export interface RowMappingResult {
@@ -676,6 +678,9 @@ export function buildVerifiedRowMapping(
     }
 
     targetRow.anomaliesByCol[anomaly.kolom] = anomaly;
+    if (anomaly.kolom === '*') {
+      targetRow.rowAnomaly = anomaly;
+    }
   }
 
   return {
