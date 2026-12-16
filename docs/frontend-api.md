@@ -41,11 +41,11 @@ Frontend berkomunikasi **langsung ke FastAPI menggunakan sesi JWT di cookie `Htt
 | Method | Endpoint | Keterangan |
 |---|---|---|
 | `POST` | `/datasets/upload` | Upload CSV/Excel (`multipart/form-data`: `file`, `nama`, `jenis`, `instansi_pengelola`, `deskripsi`) |
-| `GET` | `/datasets` | Daftar dataset terpaginasi. Query: `limit` (default 20, maks 200), `offset` (default 0), `search`, `status`, `include_deleted` (`false`). Respons: `{"total", "limit", "offset", "data": [...]}` |
+| `GET` | `/datasets` | Daftar dataset terpaginasi. Query: `limit` (default 20, maks 200), `offset` (default 0), `search`, `status`, `jenis`, `include_deleted` (`false`). Respons: `{"total", "limit", "offset", "data": [...]}` |
 | `PATCH` | `/datasets/{id}/meta` | Ubah `instansi_pengelola` / `deskripsi` |
 | `GET` | `/datasets/{id}/preview` | Preview data mentah (`?limit=20`) |
-| `DELETE` | `/datasets/{id}` | Soft delete dataset (**khusus `admin`**) |
-| `POST` | `/datasets/{id}/restore` | Pulihkan dataset terhapus (**khusus `admin`**) |
+| `DELETE` | `/datasets/{id}` | Soft delete dataset milik akun yang sedang login |
+| `POST` | `/datasets/{id}/restore` | Pulihkan dataset terhapus milik akun yang sedang login |
 
 ### Cleaning, Anomali & Data Review
 

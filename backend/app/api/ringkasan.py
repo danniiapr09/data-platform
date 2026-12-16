@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Anomaly, DataEdit, Dataset, ProcessingLog
+from ..security import Actor, get_actor
 from .reports import get_clean_report
 
 router = APIRouter(tags=["ringkasan"])
@@ -16,28 +17,40 @@ def _iso(dt):
 
 
 @router.get("/ringkasan")
-def ringkasan(db: Session = Depends(get_db)):
+def ringkasan(actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
     """Angka untuk beranda: jumlah dataset per status, anomali pending, kelengkapan data, dan 5 dataset teratas."""
-    datasets = db.scalars(select(Dataset)).all()
+    q_ds = select(Dataset).where(Dataset.deleted_at.is_(None))
+    if actor.user_id is not None and actor.role != "admin":
+        q_ds = q_ds.where(Dataset.uploaded_by == actor.user_id)
+    datasets = db.scalars(q_ds).all()
     by_id = {d.id: d for d in datasets}
+    ids = list(by_id)
 
     per_status = {s: 0 for s in STATUS_DATASET}
     for d in datasets:
         per_status[d.status] = per_status.get(d.status, 0) + 1
 
-    pending_rows = db.execute(
-        select(Anomaly.dataset_id, Dataset.nama, func.count())
-        .join(Dataset, Dataset.id == Anomaly.dataset_id)
-        .where(Anomaly.status == "pending")
-        .group_by(Anomaly.dataset_id, Dataset.nama)
-        .order_by(func.count().desc(), Anomaly.dataset_id)
-    ).all()
+    if ids:
+        pending_rows = db.execute(
+            select(Anomaly.dataset_id, Dataset.nama, func.count())
+            .join(Dataset, Dataset.id == Anomaly.dataset_id)
+            .where(Anomaly.status == "pending", Anomaly.dataset_id.in_(ids))
+            .group_by(Anomaly.dataset_id, Dataset.nama)
+            .order_by(func.count().desc(), Anomaly.dataset_id)
+        ).all()
+        log_terakhir = dict(db.execute(
+            select(ProcessingLog.dataset_id, func.max(ProcessingLog.waktu))
+            .where(ProcessingLog.dataset_id.in_(ids))
+            .group_by(ProcessingLog.dataset_id)
+        ).all())
+        edit_terakhir = dict(db.execute(
+            select(DataEdit.dataset_id, func.max(DataEdit.waktu))
+            .where(DataEdit.dataset_id.in_(ids))
+            .group_by(DataEdit.dataset_id)
+        ).all())
+    else:
+        pending_rows, log_terakhir, edit_terakhir = [], {}, {}
     total_pending = sum(n for _, _, n in pending_rows)
-
-    log_terakhir = dict(db.execute(select(ProcessingLog.dataset_id, func.max(ProcessingLog.waktu))
-                                   .group_by(ProcessingLog.dataset_id)).all())
-    edit_terakhir = dict(db.execute(select(DataEdit.dataset_id, func.max(DataEdit.waktu))
-                                    .group_by(DataEdit.dataset_id)).all())
 
     def diperbarui(d):
         return max(t for t in (d.uploaded_at, log_terakhir.get(d.id), edit_terakhir.get(d.id)) if t)
