@@ -12,8 +12,8 @@ def setup(c):
     c.post(f"/datasets/{did}/clean")
     with SessionLocal() as db:
         db.add_all([
-            Anomaly(dataset_id=did, row_index=2, kolom="siswa", alasan="terlalu tinggi", status="pending"),
-            Anomaly(dataset_id=did, row_index=4, kolom="catatan", alasan="format salah", status="ditolak"),
+            Anomaly(dataset_id=did, row_index=2, kolom="siswa", jenis="outlier", alasan="terlalu tinggi", status="pending"),
+            Anomaly(dataset_id=did, row_index=4, kolom="catatan", jenis="format", alasan="format salah", status="ditolak"),
         ])
         db.commit()
     return did
@@ -33,7 +33,7 @@ def test_paging_and_cell_structure():
         assert cells["siswa"]["value"] == 1100
         a = cells["siswa"]["anomaly"]
         assert set(a) == {"id", "jenis", "status", "pesan"}
-        assert a["status"] == "pending" and a["pesan"] == "terlalu tinggi"
+        assert a["jenis"] == "outlier" and a["status"] == "pending" and a["pesan"] == "terlalu tinggi"
         assert r["data"][0]["cells"]["siswa"]["anomaly"] is None
         assert indexes(c.get(f"/datasets/{did}/datareview?page=2&limit=4").json()) == [4, 5]
 
@@ -77,3 +77,14 @@ def test_not_cleaned_dataset():
         did = c.post("/datasets/upload", files={"file": ("e.csv", CSV, "text/csv")}).json()["dataset_id"]
         r = c.get(f"/datasets/{did}/datareview")
         assert r.status_code == 400 and r.json()["error_code"] == "DATASET_NOT_CLEANED"
+
+
+def test_anomaly_jenis_populated_by_cleaning():
+    csv = "tahun,siswa,catatan\n2018,100,ok\n2019,105,ok\n2020,110,ok\n2021,115,ok\n2022,9999,ok\n2023,,ok\n"
+    with TestClient(app) as c:
+        did = c.post("/datasets/upload", files={"file": ("anom.csv", csv, "text/csv")}).json()["dataset_id"]
+        assert c.post(f"/datasets/{did}/clean").status_code == 200
+        r = c.get(f"/datasets/{did}/datareview?limit=20").json()
+        by_row = {row["row_index"]: row["cells"] for row in r["data"]}
+        assert by_row[4]["siswa"]["anomaly"]["jenis"] == "outlier"
+        assert by_row[5]["siswa"]["anomaly"]["jenis"] == "kosong"

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..errors import AppError
 from ..models import Anomaly, CleanData
+from .anomalies import jenis_of
 from .reports import get_dataset_or_404
 
 router = APIRouter(prefix="/datasets/{dataset_id}/datareview", tags=["data-review"])
@@ -17,7 +18,7 @@ PRIORITY = {"pending": 0, "ditolak": 1, "diperbaiki": 2, "diterima": 3}
 def _anomaly(a: Anomaly | None):
     if a is None:
         return None
-    return {"id": a.id, "jenis": None, "status": a.status, "pesan": a.alasan}
+    return {"id": a.id, "jenis": a.jenis or jenis_of(a.alasan), "status": a.status, "pesan": a.alasan}
 
 
 def _sort_key(v):

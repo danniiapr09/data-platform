@@ -55,6 +55,7 @@ class Anomaly(Base):
     dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id"), index=True)
     row_index: Mapped[int] = mapped_column(Integer)
     kolom: Mapped[str] = mapped_column(String(100))
+    jenis: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     alasan: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/diterima/ditolak
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)

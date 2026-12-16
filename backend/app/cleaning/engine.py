@@ -75,7 +75,7 @@ def clean(df: pd.DataFrame, rules: dict | None = None) -> CleaningResult:
                 converted.append(c)
                 # nilai yang gagal diparse (mis. "abc") ditandai, bukan dibuang diam-diam
                 for idx in non_null.index[parsed.isna()]:
-                    anomalies.append({"row_index": int(idx), "kolom": c,
+                    anomalies.append({"row_index": int(idx), "kolom": c, "jenis": "format",
                                       "alasan": f"[format] nilai '{non_null[idx]}' bukan angka"})
 
     # 2. Duplikat
@@ -88,7 +88,7 @@ def clean(df: pd.DataFrame, rules: dict | None = None) -> CleaningResult:
             dup_removed = dup_found
         else:
             for idx in df.index[dup_mask]:
-                anomalies.append({"row_index": int(idx), "kolom": "*",
+                anomalies.append({"row_index": int(idx), "kolom": "*", "jenis": "duplikat",
                                   "alasan": "[duplikat] baris sama persis dengan baris sebelumnya"})
 
     # 3. Outlier
@@ -114,7 +114,7 @@ def clean(df: pd.DataFrame, rules: dict | None = None) -> CleaningResult:
             mask = (s < lo) | (s > hi)
             ket = lambda v, lo=lo, hi=hi: f"di luar rentang wajar {lo:.2f} s/d {hi:.2f}"
         for idx in s.index[mask]:
-            anomalies.append({"row_index": int(idx), "kolom": c,
+            anomalies.append({"row_index": int(idx), "kolom": c, "jenis": "outlier",
                               "alasan": f"[outlier] nilai {s[idx]} {ket((idx,))}"})
             outlier_idx.add(idx)
     if ol["action"] == "drop" and outlier_idx:
@@ -133,7 +133,8 @@ def clean(df: pd.DataFrame, rules: dict | None = None) -> CleaningResult:
     else:  # flag
         for c in missing_per_col:
             for idx in df.index[df[c].isna()]:
-                anomalies.append({"row_index": int(idx), "kolom": c, "alasan": "[kosong] nilai tidak diisi"})
+                anomalies.append({"row_index": int(idx), "kolom": c, "jenis": "kosong",
+                                  "alasan": "[kosong] nilai tidak diisi"})
 
     by_type: dict = {}
     for a in anomalies:
