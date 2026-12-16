@@ -22,7 +22,7 @@ from .api.data_review import router as data_review_router
 from .api.analysis_charts import router as analysis_charts_router
 from .api.auth import router as auth_router 
 from .errors import register_error_handlers
-from .db import Base, SessionLocal, engine
+from .db import SessionLocal
 from .security import require_api_key
 
 app = FastAPI(title="Platform Data & Forecasting")
@@ -46,8 +46,7 @@ app.include_router(auth_router)
 
 @app.on_event("startup")
 def startup():
-    # Sementara pakai create_all. Nanti ganti ke Alembic kalau skema sudah stabil.
-    Base.metadata.create_all(bind=engine)
+    # Skema dikelola Alembic: jalankan `python -m alembic upgrade head` sebelum server menyala.
     if not os.getenv("INTERNAL_API_KEY"):
         logging.getLogger("uvicorn.error").warning(
             "INTERNAL_API_KEY belum diisi: API terbuka tanpa kunci (hanya untuk development).")

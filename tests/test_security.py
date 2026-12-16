@@ -1,7 +1,3 @@
-import os
-
-os.environ["DATABASE_URL"] = "sqlite:///./test.db"
-
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
