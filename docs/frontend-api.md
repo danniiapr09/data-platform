@@ -31,7 +31,7 @@ Frontend berkomunikasi **langsung ke FastAPI menggunakan sesi JWT di cookie `Htt
 | Method | Endpoint | Keterangan |
 |---|---|---|
 | `GET` | `/health` | Cek status API & koneksi PostgreSQL (`{"status": "ok"}`) |
-| `POST` | `/auth/register` | Daftar akun baru (`nama`, `email` berakhiran `.go.id`, `password` min 8 karakter, `instansi` opsional). Role default: `pegawai` |
+| `POST` | `/auth/register` | Daftar akun baru (`nama`, `email` standar, `password` min 8 karakter, `instansi` opsional; pembatasan domain opsional lewat env `ALLOWED_EMAIL_DOMAIN`). Role default: `pegawai` |
 | `POST` | `/auth/login` | Login & set cookie `access_token` (`HttpOnly`). Dibatasi 5 kali gagal / 15 menit (`429`) |
 | `GET` | `/auth/me` | Ambil profil user yang sedang login (butuh sesi valid) |
 | `POST` | `/auth/logout` | Hapus cookie sesi |

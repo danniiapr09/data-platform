@@ -21,7 +21,7 @@ ALGORITHM = "HS256"
 COOKIE_NAME = "access_token"
 EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
-ALLOWED_DOMAIN = os.getenv("ALLOWED_EMAIL_DOMAIN", ".go.id").lower()
+ALLOWED_DOMAIN = os.getenv("ALLOWED_EMAIL_DOMAIN", "").strip().lower()
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MAX_FAILED, WINDOW_SECONDS = 5, 15 * 60
 
@@ -43,9 +43,10 @@ def normalize_email(email: str) -> str:
 def check_email(email: str) -> None:
     if not EMAIL_RE.match(email):
         raise AppError(422, "INVALID_EMAIL", "Format email tidak valid.", field="email")
-    if not email.endswith(ALLOWED_DOMAIN):
+    allowed = os.getenv("ALLOWED_EMAIL_DOMAIN", ALLOWED_DOMAIN).strip().lower()
+    if allowed and not email.endswith(allowed):
         raise AppError(422, "EMAIL_DOMAIN_NOT_ALLOWED",
-                       f"Gunakan email instansi berakhiran {ALLOWED_DOMAIN}.", field="email")
+                       f"Gunakan email instansi berakhiran {allowed}.", field="email")
 
 
 def hash_password(plain: str) -> str:

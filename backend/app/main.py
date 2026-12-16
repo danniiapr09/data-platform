@@ -23,7 +23,7 @@ from .api.analysis_charts import router as analysis_charts_router
 from .api.auth import router as auth_router 
 from .errors import register_error_handlers
 from .db import SessionLocal
-from .security import require_auth, require_role
+from .security import require_auth, require_dataset_owner, require_role
 
 app = FastAPI(title="Platform Data & Forecasting")
 
@@ -37,7 +37,7 @@ app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in origins],
 
 # Semua endpoint data dilindungi autentikasi (JWT cookie/Bearer atau X-API-Key) dan role pegawai/admin.
 # /health dan /auth/* tetap terbuka.
-guard = [Depends(require_auth), Depends(require_role("pegawai", "admin"))]
+guard = [Depends(require_auth), Depends(require_role("pegawai", "admin")), Depends(require_dataset_owner)]
 for router in (datasets_router, cleaning_router, anomalies_router, edits_router, analysis_router,
                 compare_router, forecast_router, reports_router, export_router, review_router, 
                 ringkasan_router, columns_router, data_review_router, analysis_charts_router):

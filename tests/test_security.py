@@ -129,3 +129,31 @@ def test_require_role_enforced_when_require_auth_active(monkeypatch):
         assert c.get("/admin-only", headers=headers).status_code == 403
         ok = c.get("/pegawai-ok", headers=headers)
         assert ok.status_code == 200 and ok.json()["role"] == "pegawai" and ok.json()["user_id"] is not None
+
+
+def test_dataset_isolation_per_account(monkeypatch):
+    monkeypatch.setenv("REQUIRE_AUTH", "true")
+    monkeypatch.delenv("INTERNAL_API_KEY", raising=False)
+    email_a = f"akun_a_{uuid.uuid4().hex[:8]}@gmail.com"
+    email_b = f"akun_b_{uuid.uuid4().hex[:8]}@gmail.com"
+    pw = "password12345"
+
+    with TestClient(app) as ca:
+        assert ca.post("/auth/register", json={"nama": "Akun A", "email": email_a, "password": pw}).status_code == 201
+        assert ca.post("/auth/login", json={"email": email_a, "password": pw}).status_code == 200
+        up = ca.post("/datasets/upload", files={"file": ("a.csv", CSV, "text/csv")}, data={"nama": "milik_a"})
+        assert up.status_code == 201
+        did_a = up.json()["dataset_id"]
+        assert ca.post(f"/datasets/{did_a}/clean").status_code == 200
+        assert any(d["id"] == did_a for d in ca.get("/datasets", params={"limit": 200}).json()["data"])
+
+    with TestClient(app) as cb:
+        assert cb.post("/auth/register", json={"nama": "Akun B", "email": email_b, "password": pw}).status_code == 201
+        assert cb.post("/auth/login", json={"email": email_b, "password": pw}).status_code == 200
+        # Akun B tidak melihat dataset milik Akun A
+        assert all(d["id"] != did_a for d in cb.get("/datasets", params={"limit": 200}).json()["data"])
+        # Akses langsung ke workspace dataset Akun A ditolak (404)
+        assert cb.get(f"/datasets/{did_a}/preview").status_code == 404
+        assert cb.get(f"/datasets/{did_a}/ringkasan").status_code == 404
+        assert cb.get(f"/datasets/{did_a}/datareview").status_code == 404
+        assert cb.post(f"/datasets/{did_a}/clean").status_code == 404

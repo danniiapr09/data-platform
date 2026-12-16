@@ -88,3 +88,19 @@ def test_anomaly_jenis_populated_by_cleaning():
         by_row = {row["row_index"]: row["cells"] for row in r["data"]}
         assert by_row[4]["siswa"]["anomaly"]["jenis"] == "outlier"
         assert by_row[5]["siswa"]["anomaly"]["jenis"] == "kosong"
+
+
+
+def test_row_level_wildcard_anomaly_included():
+    with TestClient(app) as c:
+        did = setup(c)
+        with SessionLocal() as db:
+            db.add(Anomaly(dataset_id=did, row_index=1, kolom="*", jenis="duplikat",
+                           alasan="[duplikat] baris sama persis dengan baris sebelumnya", status="pending"))
+            db.commit()
+        r = c.get(f"/datasets/{did}/datareview?limit=20").json()
+        row1 = next(row for row in r["data"] if row["row_index"] == 1)
+        assert row1["row_anomaly"]["jenis"] == "duplikat"
+        assert row1["cells"]["*"]["anomaly"]["jenis"] == "duplikat"
+        row0 = next(row for row in r["data"] if row["row_index"] == 0)
+        assert row0["row_anomaly"] is None and "*" not in row0["cells"]

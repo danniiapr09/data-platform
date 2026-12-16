@@ -82,13 +82,32 @@ def data_review(
         rows = _sort_rows(semua, sort_by, desc)[offset:offset + limit]
 
     anom_by_cell: dict = {}
+    row_anom_by_idx: dict = {}
     idx = [r.row_index for r in rows]
     if idx:
         for a in db.scalars(select(Anomaly).where(Anomaly.dataset_id == dataset_id,
                                                   Anomaly.row_index.in_(idx))).all():
-            cur = anom_by_cell.get((a.row_index, a.kolom))
-            if cur is None or PRIORITY.get(a.status, 9) < PRIORITY.get(cur.status, 9):
-                anom_by_cell[(a.row_index, a.kolom)] = a
+            if a.kolom == "*":
+                cur = row_anom_by_idx.get(a.row_index)
+                if cur is None or PRIORITY.get(a.status, 9) < PRIORITY.get(cur.status, 9):
+                    row_anom_by_idx[a.row_index] = a
+            else:
+                cur = anom_by_cell.get((a.row_index, a.kolom))
+                if cur is None or PRIORITY.get(a.status, 9) < PRIORITY.get(cur.status, 9):
+                    anom_by_cell[(a.row_index, a.kolom)] = a
+
+    data_rows = []
+    for r in rows:
+        cells = {k: {"value": v, "anomaly": _anomaly(anom_by_cell.get((r.row_index, k)))}
+                 for k, v in r.row_json.items()}
+        row_anom = _anomaly(row_anom_by_idx.get(r.row_index))
+        if row_anom is not None:
+            cells["*"] = {"value": None, "anomaly": row_anom}
+        data_rows.append({
+            "row_index": r.row_index,
+            "row_anomaly": row_anom,
+            "cells": cells,
+        })
 
     return {
         "dataset_id": dataset_id,
@@ -98,9 +117,5 @@ def data_review(
         "total_rows": total,
         "total_pages": -(-total // limit),
         "columns": columns,
-        "data": [{
-            "row_index": r.row_index,
-            "cells": {k: {"value": v, "anomaly": _anomaly(anom_by_cell.get((r.row_index, k)))}
-                      for k, v in r.row_json.items()},
-        } for r in rows],
+        "data": data_rows,
     }

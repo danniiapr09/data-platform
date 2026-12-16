@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from .auth_service import get_optional_user
 from .db import get_db
 from .errors import AppError
-from .models import User
+from .models import Anomaly, Dataset, User
 
 VALID_ROLES = ("pegawai", "admin")
 DEFAULT_ROLE = "pegawai"
@@ -97,3 +97,35 @@ def require_role(*roles: str):
         return actor
 
     return dependency
+
+
+def require_dataset_owner(
+    request: Request,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> None:
+    """Isolasi data per akun: user JWT hanya boleh mengakses dataset miliknya sendiri (admin dapat melihat semua)."""
+    if actor.user_id is None or actor.role == "admin":
+        return
+
+    raw_did = request.path_params.get("dataset_id")
+    if raw_did is not None:
+        try:
+            did = int(raw_did)
+        except ValueError:
+            return
+        ds = db.get(Dataset, did)
+        if ds is not None and ds.uploaded_by != actor.user_id:
+            raise HTTPException(404, "Dataset tidak ditemukan.")
+
+    raw_aid = request.path_params.get("anomaly_id")
+    if raw_aid is not None:
+        try:
+            aid = int(raw_aid)
+        except ValueError:
+            return
+        anom = db.get(Anomaly, aid)
+        if anom is not None:
+            ds = db.get(Dataset, anom.dataset_id)
+            if ds is not None and ds.uploaded_by != actor.user_id:
+                raise HTTPException(404, "Anomali tidak ditemukan.")

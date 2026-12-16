@@ -106,12 +106,15 @@ def list_datasets(
     search: str | None = None,
     status: str | None = None,
     include_deleted: bool = False,
+    actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ):
     limit = max(1, min(limit, 200))
     offset = max(offset, 0)
 
     q = select(Dataset)
+    if actor.user_id is not None and actor.role != "admin":
+        q = q.where(Dataset.uploaded_by == actor.user_id)
     if not include_deleted:
         q = q.where(Dataset.deleted_at.is_(None))
     if search and search.strip():
