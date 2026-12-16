@@ -11,7 +11,7 @@ CSV = "tahun,siswa\n2020,100\n2021,110\n2022,120\n"
 
 
 def upload(c, nama="data.csv", **kwargs):
-    r = c.post("/datasets/upload", files={"file": (nama, CSV, "text/csv")}, data={"nama": nama}, **kwargs)
+    r = c.post("/datasets/upload", files={"file": ("data.csv", CSV, "text/csv")}, data={"nama": nama}, **kwargs)
     assert r.status_code == 201
     return r.json()["dataset_id"]
 
