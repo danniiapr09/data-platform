@@ -1,8 +1,11 @@
+import uuid
+
 from fastapi.testclient import TestClient
 
+from app.auth_service import create_token, hash_password
 from app.db import SessionLocal
 from app.main import app
-from app.models import Anomaly
+from app.models import Anomaly, User
 
 CSV = "tahun,siswa,catatan\n" + "\n".join(f"{2018 + i},{1000 + 50 * i},ok" for i in range(6)) + "\n"
 KUNCI_BARU = {"total_datasets", "status_counts", "total_anomalies_pending", "rata_rata_kelengkapan",
@@ -42,3 +45,40 @@ def test_top_anomali_maks_5_dan_terurut():
         jumlah = [t["pending_count"] for t in top]
         assert jumlah == sorted(jumlah, reverse=True)
         assert set(top[0]) == {"dataset_id", "dataset_nama", "jenis_data", "status", "pending_count", "updated_at"}
+
+
+def test_ringkasan_isolasi_akun_dan_abaikan_soft_delete(monkeypatch):
+    monkeypatch.setenv("REQUIRE_AUTH", "true")
+    monkeypatch.delenv("INTERNAL_API_KEY", raising=False)
+    with SessionLocal() as db:
+        ua = User(nama="A", email=f"ra_{uuid.uuid4().hex[:8]}@gmail.com", role="pegawai",
+                  password_hash=hash_password("pass12345"))
+        ub = User(nama="B", email=f"rb_{uuid.uuid4().hex[:8]}@gmail.com", role="pegawai",
+                  password_hash=hash_password("pass12345"))
+        db.add_all([ua, ub])
+        db.commit()
+        ha = {"Authorization": f"Bearer {create_token(ua)}"}
+        hb = {"Authorization": f"Bearer {create_token(ub)}"}
+
+    with TestClient(app) as c:
+        d1 = c.post("/datasets/upload", headers=ha, files={"file": ("a1.csv", CSV, "text/csv")}).json()["dataset_id"]
+        d2 = c.post("/datasets/upload", headers=ha, files={"file": ("a2.csv", CSV, "text/csv")}).json()["dataset_id"]
+        c.post(f"/datasets/{d1}/clean", headers=ha)
+        c.post(f"/datasets/{d2}/clean", headers=ha)
+        with SessionLocal() as db:
+            db.add_all([
+                Anomaly(dataset_id=d1, row_index=0, kolom="siswa", alasan="x", status="pending"),
+                Anomaly(dataset_id=d2, row_index=0, kolom="siswa", alasan="y", status="pending"),
+            ])
+            db.commit()
+
+        # Akun A melihat 2 dataset & 2 pending; Akun B melihat 0
+        ra = c.get("/ringkasan", headers=ha).json()
+        rb = c.get("/ringkasan", headers=hb).json()
+        assert ra["total_datasets"] == 2 and ra["total_anomalies_pending"] == 2
+        assert rb["total_datasets"] == 0 and rb["total_anomalies_pending"] == 0
+
+        # Setelah d2 di-soft-delete, ringkasan Akun A langsung turun jadi 1 dataset & 1 pending
+        assert c.delete(f"/datasets/{d2}", headers=ha).status_code == 200
+        ra_after = c.get("/ringkasan", headers=ha).json()
+        assert ra_after["total_datasets"] == 1 and ra_after["total_anomalies_pending"] == 1

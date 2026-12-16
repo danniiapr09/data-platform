@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..ingestion.parser import ParseError, profile_columns, read_file, to_records
 from ..models import Anomaly, AuditLog, CleanData, Dataset, DatasetMeta, ProcessingLog, RawData, now
-from ..security import Actor, get_actor, require_role
+from ..security import Actor, get_actor
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
 
@@ -105,6 +105,7 @@ def list_datasets(
     offset: int = 0,
     search: str | None = None,
     status: str | None = None,
+    jenis: str | None = None,
     include_deleted: bool = False,
     actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
@@ -121,6 +122,8 @@ def list_datasets(
         q = q.where(Dataset.nama.ilike(f"%{search.strip()}%"))
     if status and status.strip():
         q = q.where(Dataset.status == status.strip())
+    if jenis and jenis.strip():
+        q = q.where(Dataset.jenis == jenis.strip())
 
     total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
     rows = db.scalars(
@@ -182,10 +185,10 @@ def list_datasets(
 @router.delete("/{dataset_id}")
 def delete_dataset(
     dataset_id: int,
-    actor: Actor = Depends(require_role("admin")),
+    actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ):
-    """Soft delete dataset (hanya admin). Data tetap tersimpan dan dapat dipulihkan."""
+    """Soft delete dataset milik pemilik akun. Data tetap tersimpan dan dapat dipulihkan."""
     ds = db.get(Dataset, dataset_id)
     if not ds or ds.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Dataset tidak ditemukan.")
@@ -198,10 +201,10 @@ def delete_dataset(
 @router.post("/{dataset_id}/restore")
 def restore_dataset(
     dataset_id: int,
-    actor: Actor = Depends(require_role("admin")),
+    actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ):
-    """Pulihkan dataset yang telah di-soft-delete (hanya admin)."""
+    """Pulihkan dataset milik pemilik akun yang telah di-soft-delete."""
     ds = db.get(Dataset, dataset_id)
     if not ds:
         raise HTTPException(status_code=404, detail="Dataset tidak ditemukan.")

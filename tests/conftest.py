@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,8 @@ from alembic.config import Config
 from sqlalchemy.engine import make_url
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
+if str(BACKEND) not in sys.path:
+    sys.path.insert(0, str(BACKEND))
 
 TEST_URL = os.environ.get("TEST_DATABASE_URL")
 if not TEST_URL:
