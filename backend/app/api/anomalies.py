@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Anomaly, AuditLog, Dataset, RawData
+from ..security import Actor, get_actor
 
 router = APIRouter(prefix="/datasets/{dataset_id}/anomalies", tags=["anomali"])
 
@@ -146,7 +147,8 @@ class BulkReviewIn(BaseModel):
 
 
 @router.post("/review")
-def bulk_review(dataset_id: int, body: BulkReviewIn, db: Session = Depends(get_db)):
+def bulk_review(dataset_id: int, body: BulkReviewIn, actor: Actor = Depends(get_actor),
+                db: Session = Depends(get_db)):
     """Review massal, mis. terima semua anomali 'kosong' sekaligus."""
     _get_dataset(db, dataset_id)
     _check_status(body.status, REVIEW_STATUSES)
@@ -161,8 +163,10 @@ def bulk_review(dataset_id: int, body: BulkReviewIn, db: Session = Depends(get_d
     rows = db.scalars(q).all()
     for a in rows:
         a.status = body.status
+        if actor.user_id is not None:
+            a.reviewed_by = actor.user_id
     aksi = (f"review massal dataset {dataset_id}: {len(rows)} anomali -> {body.status} "
             f"(jenis={body.jenis}, kolom={body.kolom})")
-    db.add(AuditLog(aksi=aksi[:200]))  # kolom aksi maksimal 200 karakter
+    db.add(AuditLog(user_id=actor.user_id, aksi=aksi[:200]))  # kolom aksi maksimal 200 karakter
     db.commit()
     return {"jumlah_diubah": len(rows), "status_baru": body.status}

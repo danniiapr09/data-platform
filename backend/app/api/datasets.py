@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..ingestion.parser import ParseError, profile_columns, read_file, to_records
 from ..models import Anomaly, AuditLog, CleanData, Dataset, DatasetMeta, ProcessingLog, RawData
+from ..security import Actor, get_actor
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
 
@@ -53,6 +54,7 @@ async def upload_dataset(
     jenis: str = Form("umum"),
     instansi_pengelola: str | None = Form(None),
     deskripsi: str | None = Form(None),
+    actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ):
     content = await file.read()
@@ -61,7 +63,7 @@ async def upload_dataset(
     except ParseError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    ds = Dataset(nama=nama or file.filename, jenis=jenis, status="uploaded")
+    ds = Dataset(nama=nama or file.filename, jenis=jenis, uploaded_by=actor.user_id, status="uploaded")
     db.add(ds)
     db.flush()  # dapatkan ds.id
 
@@ -84,7 +86,7 @@ async def upload_dataset(
         langkah="upload",
         ringkasan=f"{file.filename}: {len(df)} baris, {len(df.columns)} kolom",
     ))
-    db.add(AuditLog(aksi=f"upload dataset {ds.id} ({file.filename})"))
+    db.add(AuditLog(user_id=actor.user_id, aksi=f"upload dataset {ds.id} ({file.filename})"))
     db.commit()
 
     return {

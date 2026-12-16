@@ -64,7 +64,7 @@ def apply_review(dataset_id: int, preview: bool = False, actor: Actor = Depends(
         db.add(ProcessingLog(dataset_id=dataset_id, langkah="apply_review",
                              ringkasan=f"v{version}->v{target}: {len(buang)} baris dibuang (row_index {daftar}) "
                                        f"oleh {pengguna}"))
-        db.add(AuditLog(aksi=f"apply review dataset {dataset_id} v{target}: {len(buang)} baris dibuang "
+        db.add(AuditLog(user_id=actor.user_id, aksi=f"apply review dataset {dataset_id} v{target}: {len(buang)} baris dibuang "
                              f"oleh {pengguna}"[:200]))
         db.commit()
 

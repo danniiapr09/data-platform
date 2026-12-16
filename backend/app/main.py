@@ -23,7 +23,7 @@ from .api.analysis_charts import router as analysis_charts_router
 from .api.auth import router as auth_router 
 from .errors import register_error_handlers
 from .db import SessionLocal
-from .security import require_api_key
+from .security import require_auth, require_role
 
 app = FastAPI(title="Platform Data & Forecasting")
 
@@ -35,8 +35,9 @@ app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in origins],
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
                    expose_headers=["Content-Disposition"])
 
-# Semua endpoint data dikunci dengan X-API-Key (aktif kalau INTERNAL_API_KEY diisi). /health tetap terbuka.
-guard = [Depends(require_api_key)]
+# Semua endpoint data dilindungi autentikasi (JWT cookie/Bearer atau X-API-Key) dan role pegawai/admin.
+# /health dan /auth/* tetap terbuka.
+guard = [Depends(require_auth), Depends(require_role("pegawai", "admin"))]
 for router in (datasets_router, cleaning_router, anomalies_router, edits_router, analysis_router,
                 compare_router, forecast_router, reports_router, export_router, review_router, 
                 ringkasan_router, columns_router, data_review_router, analysis_charts_router):

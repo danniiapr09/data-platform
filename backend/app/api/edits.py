@@ -125,7 +125,7 @@ def edit_data(dataset_id: int, body: EditIn, actor: Actor = Depends(get_actor),
     pengedit = user or "tidak diketahui"
     db.add(ProcessingLog(dataset_id=dataset_id, langkah="edit_data",
                          ringkasan=f"v{new_version}: {len(changes)} sel diubah oleh {pengedit}. Alasan: {alasan[:150]}"))
-    db.add(AuditLog(aksi=f"edit data dataset {dataset_id} v{new_version}: {len(changes)} sel oleh {pengedit}"[:200]))
+    db.add(AuditLog(user_id=actor.user_id, aksi=f"edit data dataset {dataset_id} v{new_version}: {len(changes)} sel oleh {pengedit}"[:200]))
     ada_forecast = db.scalar(select(func.count()).select_from(Forecast)
                              .where(Forecast.dataset_id == dataset_id)) > 0
     db.commit()
