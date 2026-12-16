@@ -64,32 +64,32 @@ def apply_review(dataset_id: int, preview: bool = False, actor: Actor = Depends(
         db.add(ProcessingLog(dataset_id=dataset_id, langkah="apply_review",
                              ringkasan=f"v{version}->v{target}: {len(buang)} baris dibuang (row_index {daftar}) "
                                        f"oleh {pengguna}"))
-        db.add(AuditLog(aksi=f"apply review dataset {dataset_id} v{target}: {len(buang)} baris dibuang "
+        db.add(AuditLog(user_id=actor.user_id, aksi=f"apply review dataset {dataset_id} v{target}: {len(buang)} baris dibuang "
                              f"oleh {pengguna}"[:200]))
         db.commit()
 
-        return {
-        "dataset_id": dataset_id,
-        "status": "preview" if preview else "applied",   # BARU
-        "preview": preview,
-        "versi_lama": version,
-        "versi_baru": new_version,
-        "baris_sebelum": len(rows),
-        "baris_dibuang": len(buang),
-        "baris_sesudah": sisa,
-        "anomali_ditolak_diterapkan": sum(len(alasan_by_row[i]) for i in buang),
-        "anomali_pending": pending,
-        "diterapkan_oleh": actor.user or "tidak diketahui",
-        "detail_baris_dibuang": [{"row_index": i, "baris_di_file_asli": i + 2, "alasan": alasan_by_row[i]}
-                                 for i in buang[:MAKS_DETAIL]],
-        "rejected_rows_sample": [                          # BARU
-            {"row_index": i,
-             **{k: v for k, v in row_by_index[i].items() if k not in ("row_index", "alasan_dibuang")},
-             "alasan_dibuang": "; ".join(alasan_by_row[i])}
-            for i in buang[:MAKS_DETAIL]],
-        "detail_terpotong": len(buang) > MAKS_DETAIL,
-        "peringatan": peringatan,
-        "deskripsi": (f"{'Akan membuang' if preview else 'Membuang'} {len(buang)} baris karena anomalinya ditolak. "
-                      f"Data bersih versi {target} {'akan berisi' if preview else 'berisi'} {sisa} baris "
-                      f"(versi {version} tetap tersimpan)."),
-    }
+    return {
+    "dataset_id": dataset_id,
+    "status": "preview" if preview else "applied",   # BARU
+    "preview": preview,
+    "versi_lama": version,
+    "versi_baru": new_version,
+    "baris_sebelum": len(rows),
+    "baris_dibuang": len(buang),
+    "baris_sesudah": sisa,
+    "anomali_ditolak_diterapkan": sum(len(alasan_by_row[i]) for i in buang),
+    "anomali_pending": pending,
+    "diterapkan_oleh": actor.user or "tidak diketahui",
+    "detail_baris_dibuang": [{"row_index": i, "baris_di_file_asli": i + 2, "alasan": alasan_by_row[i]}
+                                for i in buang[:MAKS_DETAIL]],
+    "rejected_rows_sample": [                          # BARU
+        {"row_index": i,
+            **{k: v for k, v in row_by_index[i].items() if k not in ("row_index", "alasan_dibuang")},
+            "alasan_dibuang": "; ".join(alasan_by_row[i])}
+        for i in buang[:MAKS_DETAIL]],
+    "detail_terpotong": len(buang) > MAKS_DETAIL,
+    "peringatan": peringatan,
+    "deskripsi": (f"{'Akan membuang' if preview else 'Membuang'} {len(buang)} baris karena anomalinya ditolak. "
+                    f"Data bersih versi {target} {'akan berisi' if preview else 'berisi'} {sisa} baris "
+                    f"(versi {version} tetap tersimpan)."),
+}

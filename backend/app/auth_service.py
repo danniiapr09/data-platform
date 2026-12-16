@@ -21,7 +21,7 @@ ALGORITHM = "HS256"
 COOKIE_NAME = "access_token"
 EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
-ALLOWED_DOMAIN = os.getenv("ALLOWED_EMAIL_DOMAIN", ".go.id").lower()
+ALLOWED_DOMAIN = os.getenv("ALLOWED_EMAIL_DOMAIN", "").strip().lower()
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MAX_FAILED, WINDOW_SECONDS = 5, 15 * 60
 
@@ -43,9 +43,10 @@ def normalize_email(email: str) -> str:
 def check_email(email: str) -> None:
     if not EMAIL_RE.match(email):
         raise AppError(422, "INVALID_EMAIL", "Format email tidak valid.", field="email")
-    if not email.endswith(ALLOWED_DOMAIN):
+    allowed = os.getenv("ALLOWED_EMAIL_DOMAIN", ALLOWED_DOMAIN).strip().lower()
+    if allowed and not email.endswith(allowed):
         raise AppError(422, "EMAIL_DOMAIN_NOT_ALLOWED",
-                       f"Gunakan email instansi berakhiran {ALLOWED_DOMAIN}.", field="email")
+                       f"Gunakan email instansi berakhiran {allowed}.", field="email")
 
 
 def hash_password(plain: str) -> str:
@@ -87,15 +88,15 @@ def public_user(u: User) -> dict:
     return {"id": u.id, "email": u.email, "nama": u.nama, "instansi": u.instansi, "role": u.role}
 
 
-def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    """Identitas dari cookie (browser) atau header Authorization: Bearer (alat uji)."""
+def get_optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
+    """Ambil user dari cookie (browser) atau header Authorization: Bearer. Return None jika tidak ada token."""
     token = request.cookies.get(COOKIE_NAME)
     if not token:
         auth = request.headers.get("Authorization", "")
         if auth.lower().startswith("bearer "):
             token = auth[7:].strip()
     if not token:
-        raise AppError(401, "NOT_LOGGED_IN", "Anda belum login.", detail="Silakan login terlebih dahulu.")
+        return None
     try:
         user_id = int(jwt.decode(token, SECRET, algorithms=[ALGORITHM])["sub"])
     except jwt.ExpiredSignatureError:
@@ -105,4 +106,11 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     user = db.get(User, user_id)
     if user is None:
         raise AppError(401, "INVALID_TOKEN", "Sesi tidak valid.", detail="Silakan login kembali.")
+    return user
+
+
+def get_current_user(user: User | None = Depends(get_optional_user)) -> User:
+    """Identitas dari cookie (browser) atau header Authorization: Bearer (alat uji)."""
+    if user is None:
+        raise AppError(401, "NOT_LOGGED_IN", "Anda belum login.", detail="Silakan login terlebih dahulu.")
     return user

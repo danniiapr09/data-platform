@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Anomaly, AuditLog, Dataset, RawData
+from ..security import Actor, get_actor
 
 router = APIRouter(prefix="/datasets/{dataset_id}/anomalies", tags=["anomali"])
 
@@ -41,7 +42,10 @@ def _check_status(s: str, boleh=STATUSES):
 def _filtered(dataset_id, jenis=None, kolom=None, status=None):
     q = select(Anomaly).where(Anomaly.dataset_id == dataset_id)
     if jenis:
-        q = q.where(Anomaly.alasan.startswith(f"[{jenis}]", autoescape=True))
+        q = q.where(or_(
+            Anomaly.jenis == jenis,
+            and_(Anomaly.jenis.is_(None), Anomaly.alasan.startswith(f"[{jenis}]", autoescape=True)),
+        ))
     if kolom:
         q = q.where(Anomaly.kolom == kolom)
     if status:
@@ -70,7 +74,7 @@ def _data_values(db: Session, dataset_id: int, indices: list[int], data_kolom: s
 
 def _item(a: Anomaly) -> dict:
     return {"id": a.id, "row_index": a.row_index, "baris_di_file_asli": a.row_index + 2,
-            "kolom": a.kolom, "jenis": jenis_of(a.alasan), "alasan": a.alasan, "status": a.status}
+            "kolom": a.kolom, "jenis": a.jenis or jenis_of(a.alasan), "alasan": a.alasan, "status": a.status}
 
 
 @router.get("/summary")
@@ -90,7 +94,7 @@ def summary(dataset_id: int, group_by: str = "jenis", data_kolom: str | None = N
 
     def key(a: Anomaly) -> str:
         if group_by == "jenis":
-            return jenis_of(a.alasan)
+            return a.jenis or jenis_of(a.alasan)
         if group_by == "kolom":
             return "(seluruh baris)" if a.kolom == "*" else a.kolom
         if group_by == "status":
@@ -146,7 +150,8 @@ class BulkReviewIn(BaseModel):
 
 
 @router.post("/review")
-def bulk_review(dataset_id: int, body: BulkReviewIn, db: Session = Depends(get_db)):
+def bulk_review(dataset_id: int, body: BulkReviewIn, actor: Actor = Depends(get_actor),
+                db: Session = Depends(get_db)):
     """Review massal, mis. terima semua anomali 'kosong' sekaligus."""
     _get_dataset(db, dataset_id)
     _check_status(body.status, REVIEW_STATUSES)
@@ -161,8 +166,10 @@ def bulk_review(dataset_id: int, body: BulkReviewIn, db: Session = Depends(get_d
     rows = db.scalars(q).all()
     for a in rows:
         a.status = body.status
+        if actor.user_id is not None:
+            a.reviewed_by = actor.user_id
     aksi = (f"review massal dataset {dataset_id}: {len(rows)} anomali -> {body.status} "
             f"(jenis={body.jenis}, kolom={body.kolom})")
-    db.add(AuditLog(aksi=aksi[:200]))  # kolom aksi maksimal 200 karakter
+    db.add(AuditLog(user_id=actor.user_id, aksi=aksi[:200]))  # kolom aksi maksimal 200 karakter
     db.commit()
     return {"jumlah_diubah": len(rows), "status_baru": body.status}

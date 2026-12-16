@@ -1,7 +1,3 @@
-import os
-
-os.environ["DATABASE_URL"] = "sqlite:///./test.db"
-
 from fastapi.testclient import TestClient
 
 from app.api.anomalies import jenis_of

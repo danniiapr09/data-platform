@@ -1,7 +1,4 @@
 import io
-import os
-
-os.environ["DATABASE_URL"] = "sqlite:///./test.db"
 
 import pandas as pd
 from fastapi.testclient import TestClient
@@ -18,7 +15,7 @@ def upload(c, **data):
 
 
 def item(c, did):
-    return next(x for x in c.get("/datasets").json() if x["id"] == did)
+    return next(x for x in c.get("/datasets", params={"limit": 200}).json()["data"] if x["id"] == did)
 
 
 def test_catalog_metadata_after_upload():

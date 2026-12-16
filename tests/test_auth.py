@@ -1,7 +1,4 @@
-import os
 import uuid
-
-os.environ["DATABASE_URL"] = "sqlite:///./test.db"
 
 from fastapi.testclient import TestClient
 
@@ -21,7 +18,7 @@ def register(c, email=None, **extra):
     return email, c.post("/auth/register", json=body)
 
 
-def test_register_and_validation():
+def test_register_and_validation(monkeypatch):
     with TestClient(app) as c:
         email, r = register(c, instansi="Dinas Uji")
         assert r.status_code == 201
@@ -31,8 +28,16 @@ def test_register_and_validation():
         assert register(c, email)[1].status_code == 409                       # email sudah ada
         assert register(c, email.upper())[1].status_code == 409               # huruf besar dianggap sama
 
-        r = c.post("/auth/register", json={"nama": "X Y", "email": "a@gmail.com", "password": PASSWORD})
+        # Default: domain email umum (mis. gmail.com) diperbolehkan
+        umum = f"umum_{uuid.uuid4().hex[:8]}@gmail.com"
+        assert c.post("/auth/register", json={"nama": "X Y", "email": umum, "password": PASSWORD}).status_code == 201
+
+        # Jika ALLOWED_EMAIL_DOMAIN di-set, domain di luar itu ditolak
+        monkeypatch.setenv("ALLOWED_EMAIL_DOMAIN", ".go.id")
+        r = c.post("/auth/register", json={"nama": "X Y", "email": "ditolak@gmail.com", "password": PASSWORD})
         assert r.status_code == 422 and r.json()["error_code"] == "EMAIL_DOMAIN_NOT_ALLOWED"
+        monkeypatch.delenv("ALLOWED_EMAIL_DOMAIN", raising=False)
+
         r = c.post("/auth/register", json={"nama": "X Y", "email": new_email(), "password": "pendek"})
         assert r.status_code == 422 and set(r.json()) == ERROR_KEYS
 

@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..ingestion.parser import ParseError, profile_columns, read_file, to_records
-from ..models import Anomaly, AuditLog, CleanData, Dataset, DatasetMeta, ProcessingLog, RawData
+from ..models import Anomaly, AuditLog, CleanData, Dataset, DatasetMeta, ProcessingLog, RawData, now
+from ..security import Actor, get_actor, require_role
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
 
@@ -53,6 +54,7 @@ async def upload_dataset(
     jenis: str = Form("umum"),
     instansi_pengelola: str | None = Form(None),
     deskripsi: str | None = Form(None),
+    actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ):
     content = await file.read()
@@ -61,7 +63,7 @@ async def upload_dataset(
     except ParseError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    ds = Dataset(nama=nama or file.filename, jenis=jenis, status="uploaded")
+    ds = Dataset(nama=nama or file.filename, jenis=jenis, uploaded_by=actor.user_id, status="uploaded")
     db.add(ds)
     db.flush()  # dapatkan ds.id
 
@@ -84,7 +86,7 @@ async def upload_dataset(
         langkah="upload",
         ringkasan=f"{file.filename}: {len(df)} baris, {len(df.columns)} kolom",
     ))
-    db.add(AuditLog(aksi=f"upload dataset {ds.id} ({file.filename})"))
+    db.add(AuditLog(user_id=actor.user_id, aksi=f"upload dataset {ds.id} ({file.filename})"))
     db.commit()
 
     return {
@@ -98,21 +100,59 @@ async def upload_dataset(
 
 
 @router.get("")
-def list_datasets(db: Session = Depends(get_db)):
-    rows = db.scalars(select(Dataset).order_by(Dataset.uploaded_at.desc())).all()
-    meta = {m.dataset_id: m for m in db.scalars(select(DatasetMeta)).all()}
+def list_datasets(
+    limit: int = 20,
+    offset: int = 0,
+    search: str | None = None,
+    status: str | None = None,
+    include_deleted: bool = False,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+):
+    limit = max(1, min(limit, 200))
+    offset = max(offset, 0)
 
-    raw_counts = dict(db.execute(select(RawData.dataset_id, func.count())
-                                 .group_by(RawData.dataset_id)).all())
-    latest = (select(CleanData.dataset_id, func.max(CleanData.version).label("v"))
-              .group_by(CleanData.dataset_id).subquery())
-    clean_counts = dict(db.execute(
-        select(CleanData.dataset_id, func.count())
-        .join(latest, and_(CleanData.dataset_id == latest.c.dataset_id, CleanData.version == latest.c.v))
-        .group_by(CleanData.dataset_id)).all())
-    pending = dict(db.execute(select(Anomaly.dataset_id, func.count())
-                              .where(Anomaly.status == "pending")
-                              .group_by(Anomaly.dataset_id)).all())
+    q = select(Dataset)
+    if actor.user_id is not None and actor.role != "admin":
+        q = q.where(Dataset.uploaded_by == actor.user_id)
+    if not include_deleted:
+        q = q.where(Dataset.deleted_at.is_(None))
+    if search and search.strip():
+        q = q.where(Dataset.nama.ilike(f"%{search.strip()}%"))
+    if status and status.strip():
+        q = q.where(Dataset.status == status.strip())
+
+    total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
+    rows = db.scalars(
+        q.order_by(Dataset.uploaded_at.desc(), Dataset.id.desc()).limit(limit).offset(offset)
+    ).all()
+
+    ids = [d.id for d in rows]
+    if ids:
+        meta = {m.dataset_id: m for m in db.scalars(select(DatasetMeta).where(DatasetMeta.dataset_id.in_(ids))).all()}
+        raw_counts = dict(db.execute(
+            select(RawData.dataset_id, func.count())
+            .where(RawData.dataset_id.in_(ids))
+            .group_by(RawData.dataset_id)
+        ).all())
+        latest = (
+            select(CleanData.dataset_id, func.max(CleanData.version).label("v"))
+            .where(CleanData.dataset_id.in_(ids))
+            .group_by(CleanData.dataset_id)
+            .subquery()
+        )
+        clean_counts = dict(db.execute(
+            select(CleanData.dataset_id, func.count())
+            .join(latest, and_(CleanData.dataset_id == latest.c.dataset_id, CleanData.version == latest.c.v))
+            .group_by(CleanData.dataset_id)
+        ).all())
+        pending = dict(db.execute(
+            select(Anomaly.dataset_id, func.count())
+            .where(Anomaly.dataset_id.in_(ids), Anomaly.status == "pending")
+            .group_by(Anomaly.dataset_id)
+        ).all())
+    else:
+        meta, raw_counts, clean_counts, pending = {}, {}, {}, {}
 
     out = []
     for d in rows:
@@ -134,13 +174,49 @@ def list_datasets(db: Session = Depends(get_db)):
             },
             "anomali_pending": pending.get(d.id, 0),
             "uploaded_at": _iso(d.uploaded_at),
+            "deleted_at": _iso(d.deleted_at),
         })
-    return out
+    return {"total": total, "limit": limit, "offset": offset, "data": out}
+
+
+@router.delete("/{dataset_id}")
+def delete_dataset(
+    dataset_id: int,
+    actor: Actor = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    """Soft delete dataset (hanya admin). Data tetap tersimpan dan dapat dipulihkan."""
+    ds = db.get(Dataset, dataset_id)
+    if not ds or ds.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Dataset tidak ditemukan.")
+    ds.deleted_at = now()
+    db.add(AuditLog(user_id=actor.user_id, aksi=f"soft delete dataset {dataset_id} oleh {actor.nama}"[:200]))
+    db.commit()
+    return {"dataset_id": dataset_id, "status": "deleted", "deleted_at": _iso(ds.deleted_at)}
+
+
+@router.post("/{dataset_id}/restore")
+def restore_dataset(
+    dataset_id: int,
+    actor: Actor = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    """Pulihkan dataset yang telah di-soft-delete (hanya admin)."""
+    ds = db.get(Dataset, dataset_id)
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset tidak ditemukan.")
+    if ds.deleted_at is None:
+        raise HTTPException(status_code=400, detail="Dataset tidak dalam status terhapus.")
+    ds.deleted_at = None
+    db.add(AuditLog(user_id=actor.user_id, aksi=f"restore dataset {dataset_id} oleh {actor.nama}"[:200]))
+    db.commit()
+    return {"dataset_id": dataset_id, "status": "restored"}
 
 
 @router.patch("/{dataset_id}/meta")
 def update_meta(dataset_id: int, body: MetaUpdate, db: Session = Depends(get_db)):
-    if not db.get(Dataset, dataset_id):
+    ds = db.get(Dataset, dataset_id)
+    if not ds or ds.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Dataset tidak ditemukan.")
     m = db.get(DatasetMeta, dataset_id)
     if m is None:
@@ -155,7 +231,7 @@ def update_meta(dataset_id: int, body: MetaUpdate, db: Session = Depends(get_db)
 @router.get("/{dataset_id}/preview")
 def preview_dataset(dataset_id: int, limit: int = 20, db: Session = Depends(get_db)):
     ds = db.get(Dataset, dataset_id)
-    if not ds:
+    if not ds or ds.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Dataset tidak ditemukan.")
     limit = max(1, min(limit, 200))
     rows = db.scalars(

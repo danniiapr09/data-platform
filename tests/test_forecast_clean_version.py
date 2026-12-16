@@ -1,7 +1,4 @@
 import json
-import os
-
-os.environ["DATABASE_URL"] = "sqlite:///./test.db"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select

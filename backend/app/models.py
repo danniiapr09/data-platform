@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -25,14 +25,16 @@ class Dataset(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     nama: Mapped[str] = mapped_column(String(150))
     jenis: Mapped[str] = mapped_column(String(50), default="umum")
-    uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     status: Mapped[str] = mapped_column(String(20), default="uploaded")  # uploaded/cleaned/forecasted
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
 
 
 class RawData(Base):
     """Data mentah. Tidak pernah diubah setelah disimpan."""
     __tablename__ = "raw_data"
+    __table_args__ = (Index("ix_raw_data_dataset_row", "dataset_id", "row_index"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id"), index=True)
     row_index: Mapped[int] = mapped_column(Integer)
@@ -41,6 +43,7 @@ class RawData(Base):
 
 class CleanData(Base):
     __tablename__ = "clean_data"
+    __table_args__ = (Index("ix_clean_data_dataset_version_row", "dataset_id", "version", "row_index"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id"), index=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
@@ -54,9 +57,10 @@ class Anomaly(Base):
     dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id"), index=True)
     row_index: Mapped[int] = mapped_column(Integer)
     kolom: Mapped[str] = mapped_column(String(100))
+    jenis: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     alasan: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/diterima/ditolak
-    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
 
 
 class ProcessingLog(Base):
@@ -88,7 +92,7 @@ class Forecast(Base):
 class AuditLog(Base):
     __tablename__ = "audit_log"
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     aksi: Mapped[str] = mapped_column(String(200))
     waktu: Mapped[datetime] = mapped_column(DateTime, default=now)
 

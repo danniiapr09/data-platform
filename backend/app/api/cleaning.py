@@ -65,7 +65,7 @@ def list_anomalies(dataset_id: int, status: str | None = None, db: Session = Dep
         q = q.where(Anomaly.status == status)
     rows = db.scalars(q).all()
     return [{"id": a.id, "row_index": a.row_index, "kolom": a.kolom,
-             "alasan": a.alasan, "status": a.status} for a in rows]
+             "jenis": a.jenis, "alasan": a.alasan, "status": a.status} for a in rows]
 
 
 class ReviewIn(BaseModel):

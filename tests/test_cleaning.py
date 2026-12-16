@@ -1,7 +1,3 @@
-import os
-
-os.environ["DATABASE_URL"] = "sqlite:///./test.db"
-
 import pandas as pd
 from fastapi.testclient import TestClient
 
