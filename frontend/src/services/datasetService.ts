@@ -65,6 +65,9 @@ export async function getDatasets(
   if (params?.status) {
     queryParams.status = params.status;
   }
+  if (params?.jenis && params.jenis.trim() !== '') {
+    queryParams.jenis = params.jenis.trim();
+  }
   if (params?.include_deleted !== undefined) {
     queryParams.include_deleted = params.include_deleted;
   }
@@ -126,8 +129,8 @@ export async function patchDatasetMeta(
   return response.data;
 }
 
-// Soft delete dataset (DELETE /datasets/{id})
-// Memakai skipErrorToast: true agar status 403 ditangani dengan pesan edukatif tanpa toast ganda.
+// Soft delete dataset milik pemilik akun (DELETE /datasets/{id})
+// Memakai skipErrorToast: true agar penanganan error ditampilkan terkendali tanpa toast ganda.
 export async function deleteDataset(
   datasetId: number | string
 ): Promise<DeleteDatasetResponse> {
@@ -138,8 +141,8 @@ export async function deleteDataset(
   return response.data;
 }
 
-// Pulihkan dataset terhapus (POST /datasets/{id}/restore)
-// Memakai skipErrorToast: true agar status 403 ditangani dengan pesan edukatif tanpa toast ganda.
+// Pulihkan dataset terhapus milik pemilik akun (POST /datasets/{id}/restore)
+// Memakai skipErrorToast: true agar penanganan error ditampilkan terkendali tanpa toast ganda.
 export async function restoreDataset(
   datasetId: number | string
 ): Promise<RestoreDatasetResponse> {

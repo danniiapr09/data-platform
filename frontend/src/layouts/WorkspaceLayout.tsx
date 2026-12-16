@@ -78,6 +78,7 @@ export const WorkspaceLayout: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['dataset-forecast-report', datasetId] });
     queryClient.invalidateQueries({ queryKey: ['dataset-forecast-rows', datasetId] });
     queryClient.invalidateQueries({ queryKey: ['dataset-forecast-trend', datasetId] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
   };
 
   const errorStatus = (error as { response?: { status?: number } })?.response

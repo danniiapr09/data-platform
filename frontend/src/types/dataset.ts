@@ -40,6 +40,7 @@ export interface DatasetListQueryParams {
   offset?: number;
   search?: string;
   status?: DatasetProcessingStatus;
+  jenis?: string;
   include_deleted?: boolean;
 }
 

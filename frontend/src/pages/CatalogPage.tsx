@@ -130,7 +130,7 @@ export const CatalogPage: React.FC = () => {
       };
       if (apiErr?.response?.status === 403) {
         showToast(
-          'Penghapusan dataset belum diizinkan oleh kebijakan akses server saat ini (403). Hubungi pengelola sistem jika Anda memerlukan izin hapus.',
+          'Anda tidak memiliki izin untuk menghapus dataset ini.',
           'error'
         );
       } else {
@@ -162,7 +162,7 @@ export const CatalogPage: React.FC = () => {
       };
       if (apiErr?.response?.status === 403) {
         showToast(
-          'Pemulihan dataset belum diizinkan oleh kebijakan akses server saat ini (403). Hubungi pengelola sistem jika Anda memerlukan izin pulihkan.',
+          'Anda tidak memiliki izin untuk memulihkan dataset ini.',
           'error'
         );
       } else {
@@ -186,9 +186,17 @@ export const CatalogPage: React.FC = () => {
         statusFilter !== 'ALL'
           ? (statusFilter as DatasetProcessingStatus)
           : undefined,
+      jenis: jenisFilter !== 'ALL' ? jenisFilter : undefined,
       include_deleted: includeDeleted,
     }),
-    [pageSize, currentPage, debouncedSearch, statusFilter, includeDeleted]
+    [
+      pageSize,
+      currentPage,
+      debouncedSearch,
+      statusFilter,
+      jenisFilter,
+      includeDeleted,
+    ]
   );
 
   const {
@@ -204,6 +212,18 @@ export const CatalogPage: React.FC = () => {
     placeholderData: keepPreviousData,
   });
 
+  // Query referensi terpisah untuk daftar opsi dropdown Jenis agar tidak menyusut saat filter aktif
+  const { data: jenisReferenceResponse } = useQuery({
+    queryKey: ['datasets', 'jenis-options', includeDeleted],
+    queryFn: () =>
+      getDatasets({
+        limit: 200,
+        offset: 0,
+        include_deleted: includeDeleted,
+      }),
+    staleTime: 1000 * 60,
+  });
+
   const datasets = useMemo(
     () => datasetsResponse?.data ?? [],
     [datasetsResponse]
@@ -214,22 +234,36 @@ export const CatalogPage: React.FC = () => {
     (error as Error & { localizedMessage?: string })?.localizedMessage ||
     'Gagal memuat daftar katalog dataset dari server backend.';
 
-  // Daftar kategori unik pada halaman aktif yang telah dinormalisasi (Title Case)
-  const uniqueCategories = useMemo(() => {
-    const set = new Set<string>();
-    for (const ds of datasets) {
-      set.add(normalizeJenisLabel(ds.jenis));
+  // Daftar opsi dropdown Jenis: dedup nilai mentah trim() untuk exact match backend,
+  // tampilkan Title Case, dan tambahkan (raw) hanya jika ada variasi kapital berbeda dengan label sama.
+  const jenisOptions = useMemo(() => {
+    const sourceList = jenisReferenceResponse?.data ?? datasets;
+    const rawSet = new Set<string>();
+    for (const ds of sourceList) {
+      const raw = (ds.jenis || '').trim();
+      if (raw) rawSet.add(raw);
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
-  }, [datasets]);
+    if (jenisFilter !== 'ALL' && jenisFilter.trim() !== '') {
+      rawSet.add(jenisFilter.trim());
+    }
 
-  // Penyaringan kategori jenis pada halaman aktif (backend belum menyediakan query param `jenis`)
-  const visibleDatasets = useMemo(() => {
-    if (jenisFilter === 'ALL') return datasets;
-    return datasets.filter(
-      (ds) => normalizeJenisLabel(ds.jenis) === jenisFilter
-    );
-  }, [datasets, jenisFilter]);
+    const labelCount = new Map<string, number>();
+    for (const raw of rawSet) {
+      const lbl = normalizeJenisLabel(raw);
+      labelCount.set(lbl, (labelCount.get(lbl) ?? 0) + 1);
+    }
+
+    return Array.from(rawSet)
+      .map((raw) => {
+        const baseLabel = normalizeJenisLabel(raw);
+        const hasDuplicateLabel = (labelCount.get(baseLabel) ?? 0) > 1;
+        return {
+          value: raw,
+          label: hasDuplicateLabel ? `${baseLabel} (${raw})` : baseLabel,
+        };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label, 'id'));
+  }, [jenisReferenceResponse, datasets, jenisFilter]);
 
   const totalPages = Math.max(1, Math.ceil(totalDatasets / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
@@ -255,7 +289,10 @@ export const CatalogPage: React.FC = () => {
     jenisFilter !== 'ALL' ||
     includeDeleted;
   const hasServerFilter =
-    debouncedSearch !== '' || statusFilter !== 'ALL' || includeDeleted;
+    debouncedSearch !== '' ||
+    statusFilter !== 'ALL' ||
+    jenisFilter !== 'ALL' ||
+    includeDeleted;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -373,14 +410,14 @@ export const CatalogPage: React.FC = () => {
               value={jenisFilter}
               onChange={(e) => {
                 setJenisFilter(e.target.value);
+                setCurrentPage(1);
               }}
-              title="Penyaringan jenis data berlaku pada halaman aktif"
               className="px-3 py-2 text-sm rounded-input border border-border-light dark:border-border-dark bg-canvas-light dark:bg-canvas-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-brand-primary-light dark:focus:ring-brand-primary-dark min-h-control"
             >
               <option value="ALL">Semua Kategori</option>
-              {uniqueCategories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
+              {jenisOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
                 </option>
               ))}
             </select>
@@ -416,9 +453,6 @@ export const CatalogPage: React.FC = () => {
           )}
         </div>
         </div>
-        <p className="text-xs text-text-muted-light dark:text-text-secondary-dark">
-          Pencarian nama dan filter status diproses di server. Filter jenis menyaring daftar pada halaman aktif.
-        </p>
       </div>
 
       {/* Tabel Katalog Dataset (F-04) */}
@@ -450,7 +484,7 @@ export const CatalogPage: React.FC = () => {
             </Button>
           </div>
         </div>
-      ) : visibleDatasets.length === 0 ? (
+      ) : datasets.length === 0 ? (
         <div className="p-10 rounded-card bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-center space-y-3">
           <p className="text-sm font-medium text-text-primary-light dark:text-text-primary-dark">
             Tidak ada dataset yang cocok dengan pencarian atau filter yang dipilih.
@@ -475,7 +509,7 @@ export const CatalogPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-light dark:divide-border-dark text-sm">
-                {visibleDatasets.map((ds) => {
+                {datasets.map((ds) => {
                   const hasExtendedMeta =
                     BACKEND_CAPABILITIES.B08_CATALOG_EXTENDED_METADATA;
                   const isDeleted = Boolean(ds.deleted_at);
