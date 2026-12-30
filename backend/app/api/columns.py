@@ -1,5 +1,5 @@
 import pandas as pd
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -83,3 +83,82 @@ def ubah_deskripsi(dataset_id: int, body: DeskripsiBody, db: Session = Depends(g
         m.deskripsi = teks
     db.commit()
     return {"kolom": body.kolom, "deskripsi": teks}
+
+
+@router.get("/{kolom}/values")
+def nilai_kolom(
+    dataset_id: int,
+    kolom: str,
+    search: str | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    """Daftar nilai unik atau rentang min/max untuk satu kolom (B-15A Data Slicer)."""
+    get_dataset_or_404(db, dataset_id)
+    try:
+        df = load_clean_df(db, dataset_id)
+    except HTTPException as e:
+        if e.status_code == 400:
+            raise AppError(400, "DATASET_NOT_CLEANED", "Dataset belum di-cleaning.",
+                           detail="Jalankan cleaning dulu sebelum mengambil daftar nilai kolom.")
+        raise
+
+    cols = [str(c) for c in df.columns]
+    if kolom not in cols:
+        raise AppError(404, "KOLOM_TIDAK_DITEMUKAN", f"Kolom '{kolom}' tidak ada di dataset ini.", field="kolom")
+
+    s = df[kolom]
+    tipe = _tipe(s)
+    kosong_mask = s.isna()
+    if tipe not in ("integer", "float", "boolean"):
+        kosong_mask = kosong_mask | (s.astype(str).str.strip() == "")
+    has_null = bool(kosong_mask.any())
+    isi = s[~kosong_mask]
+    total_unik = int(isi.nunique())
+    q_search = (search or "").strip().lower()
+
+    if tipe in ("integer", "float"):
+        min_val = _native(isi.min()) if not isi.empty else None
+        max_val = _native(isi.max()) if not isi.empty else None
+        if not q_search and total_unik > limit:
+            return {
+                "kolom": kolom,
+                "tipe": tipe,
+                "min": min_val,
+                "max": max_val,
+                "has_null": has_null,
+                "total_unik": total_unik,
+                "truncated": True,
+                "values": [],
+            }
+        vc = isi.value_counts()
+        items = [(_native(k), int(v)) for k, v in vc.items()]
+        if q_search:
+            items = [(k, v) for k, v in items if q_search in str(k).lower()]
+        items.sort(key=lambda x: x[0])
+        truncated = len(items) > limit
+        return {
+            "kolom": kolom,
+            "tipe": tipe,
+            "min": min_val,
+            "max": max_val,
+            "has_null": has_null,
+            "total_unik": total_unik,
+            "truncated": truncated,
+            "values": [{"value": k, "count": v} for k, v in items[:limit]],
+        }
+
+    vc = isi.value_counts()
+    items = [(_native(k), int(v)) for k, v in vc.items()]
+    if q_search:
+        items = [(k, v) for k, v in items if q_search in str(k).lower()]
+    items.sort(key=lambda x: (-x[1], str(x[0]).lower()))
+    truncated = len(items) > limit
+    return {
+        "kolom": kolom,
+        "tipe": tipe,
+        "total_unik": total_unik,
+        "truncated": truncated,
+        "has_null": has_null,
+        "values": [{"value": k, "count": v} for k, v in items[:limit]],
+    }

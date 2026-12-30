@@ -12,7 +12,7 @@ router = APIRouter(prefix="/datasets/{dataset_id}", tags=["reports"])
 
 def get_dataset_or_404(db: Session, dataset_id: int) -> Dataset:
     ds = db.get(Dataset, dataset_id)
-    if not ds:
+    if not ds or ds.deleted_at is not None:
         raise HTTPException(404, "Dataset tidak ditemukan.")
     return ds
 
