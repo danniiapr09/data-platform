@@ -287,4 +287,13 @@ export const BACKEND_CAPABILITIES = {
    *   (hasil peramalan lama sebelum B-13).
    */
   B13_FORECAST_DATA_VERSION: true,
+
+  /**
+   * B-15: Data Slicer (Filter Isi Data) untuk Dashboard Analitik Tab 3
+   * - B-15A: `GET /datasets/{dataset_id}/columns/{kolom}/values?search=...&limit=100`
+   * - B-15B: Query parameter opsional `filters` (JSON object) + respons `total_rows` & `filtered_rows`
+   *   pada 8 endpoint analitik Tab 3 (`/eda`, `/eda/distribution`, `/eda/trend`, `/compare`,
+   *   `/compare/periode`, `/ratio`, `/analysis/hierarchy`, `/analysis/matrix`).
+   */
+  B15_ANALYTICS_DATA_SLICER: true,
 } as const;

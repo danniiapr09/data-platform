@@ -27,6 +27,7 @@ export interface PeriodComparisonCardProps {
   timeColumn: string;
   availablePeriods: string[];
   aggregation: AggregationFunction;
+  filtersJson?: string;
 }
 
 /**
@@ -44,6 +45,7 @@ export const PeriodComparisonCard: React.FC<PeriodComparisonCardProps> = ({
   timeColumn,
   availablePeriods,
   aggregation,
+  filtersJson,
 }) => {
   const [periodeA, setPeriodeA] = useState<string>('');
   const [periodeB, setPeriodeB] = useState<string>('');
@@ -89,6 +91,7 @@ export const PeriodComparisonCard: React.FC<PeriodComparisonCardProps> = ({
       periodeA,
       periodeB,
       aggregation,
+      filtersJson ?? null,
     ],
     queryFn: ({ signal }) =>
       getComparePeriode(
@@ -100,6 +103,7 @@ export const PeriodComparisonCard: React.FC<PeriodComparisonCardProps> = ({
           periode_b: periodeB,
           agg: aggregation,
           waktu: timeColumn,
+          filters: filtersJson,
         },
         signal
       ),
@@ -349,10 +353,16 @@ export const PeriodComparisonCard: React.FC<PeriodComparisonCardProps> = ({
         }
         onOpenFullscreen={() => setIsFullscreenOpen(true)}
       >
-        <div className="space-y-4">
-          {renderChart(290)}
-          {renderDeltaTable(6)}
-        </div>
+        {displayedItems.length === 0 ? (
+          <div className="py-10 text-center text-sm text-text-muted-light dark:text-text-secondary-dark">
+            Tidak ada data yang cocok dengan filter untuk pasangan periode ini.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {renderChart(290)}
+            {renderDeltaTable(6)}
+          </div>
+        )}
       </ChartCardShell>
 
       <FullscreenChartModal

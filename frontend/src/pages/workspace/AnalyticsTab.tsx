@@ -7,6 +7,7 @@ import {
   BarChart2,
   CheckCircle2,
   EyeOff,
+  Filter,
   Info,
   RefreshCw,
   RotateCcw,
@@ -20,6 +21,7 @@ import {
   ColumnSelectorSidebar,
   isLikelyIdentifierColumn,
 } from '@/components/analytics/ColumnSelectorSidebar';
+import { DataSlicerBar } from '@/components/analytics/DataSlicerBar';
 import { EdaDescriptiveHistRatioSection } from '@/components/analytics/EdaDescriptiveHistRatioSection';
 import { CorrelationMatrixCard } from '@/components/analytics/CorrelationMatrixCard';
 import { PeriodComparisonCard } from '@/components/analytics/PeriodComparisonCard';
@@ -32,9 +34,11 @@ import {
 import {
   getCompareOptions,
   getEdaOverview,
+  serializeAnalyticsFilters,
 } from '@/services/analyticsService';
 import {
   AggregationFunction,
+  AnalyticsDataFilters,
   SelectableColumnInfo,
 } from '@/types/analytics';
 import { formatNumberId } from '@/utils/formatters';
@@ -85,6 +89,17 @@ export const AnalyticsTab: React.FC = () => {
     }
   }, [cleanVersion]);
 
+  const { state: tabMemory, updateTab3 } = useWorkspaceTabState();
+
+  // State Filter Isi Data (B-15) dipertahankan di memori React saat berpindah antar-tab
+  const [dataFilters, setDataFilters] = useState<AnalyticsDataFilters>(
+    () => tabMemory.tab3.dataFilters ?? {}
+  );
+  const filtersJson = useMemo(
+    () => serializeAnalyticsFilters(dataFilters),
+    [dataFilters]
+  );
+
   // 1. Query Opsi Kolom & Filter (GET /datasets/{id}/compare/options)
   // HANYA dipanggil jika dataset sudah dibersihkan (hasCleanVersion === true)
   const {
@@ -109,8 +124,8 @@ export const AnalyticsTab: React.FC = () => {
     error: edaError,
     refetch: refetchEda,
   } = useQuery({
-    queryKey: ['dataset-eda', datasetId, cleanVersion],
-    queryFn: ({ signal }) => getEdaOverview(datasetId, signal),
+    queryKey: ['dataset-eda', datasetId, cleanVersion, filtersJson ?? null],
+    queryFn: ({ signal }) => getEdaOverview(datasetId, signal, filtersJson),
     enabled: Boolean(datasetId) && hasCleanVersion,
     placeholderData: keepPreviousData,
   });
@@ -162,8 +177,6 @@ export const AnalyticsTab: React.FC = () => {
     return list;
   }, [compareOptions, edaOverview]);
 
-  const { state: tabMemory, updateTab3 } = useWorkspaceTabState();
-
   // State Pilihan Kolom di UI (dipertahankan di memori React saat berpindah antar-tab)
   const [selectedCategories, setSelectedCategories] = useState<string[]>(
     () => tabMemory.tab3.selectedCategories ?? []
@@ -192,6 +205,7 @@ export const AnalyticsTab: React.FC = () => {
       manualTimeColumn,
       aggregation,
       hasInitialized: hasInitializedSelection,
+      dataFilters,
     });
   }, [
     selectedCategories,
@@ -200,6 +214,7 @@ export const AnalyticsTab: React.FC = () => {
     manualTimeColumn,
     aggregation,
     hasInitializedSelection,
+    dataFilters,
     updateTab3,
   ]);
 
@@ -442,10 +457,24 @@ export const AnalyticsTab: React.FC = () => {
       'Gagal memuat daftar opsi kolom analisis dari server backend.'
     : null;
 
+  const edaErrorCode = (edaError as { errorCode?: string } | null)?.errorCode;
+  const isColumnNotFoundFilterError =
+    Boolean(filtersJson) && edaErrorCode === 'COLUMN_NOT_FOUND';
+
   const edaErrorMessage = edaError
     ? (edaError as Error & { localizedMessage?: string })?.localizedMessage ||
       'Gagal memuat ringkasan statistik EDA dari server backend.'
     : null;
+
+  const isFilteredZeroRows =
+    Boolean(filtersJson) &&
+    !isEdaLoading &&
+    !edaError &&
+    edaOverview?.filtered_rows === 0;
+
+  const handleResetAllFilters = () => {
+    setDataFilters({});
+  };
 
   const activeCategoryUniqueCount = activePrimaryCategory
     ? edaOverview?.ringkasan?.kategorikal?.[activePrimaryCategory]?.unik
@@ -469,7 +498,9 @@ export const AnalyticsTab: React.FC = () => {
             Total Baris Bersih:{' '}
             <strong className="text-text-primary-light dark:text-text-primary-dark">
               {formatNumberId(
-                edaOverview?.jumlah_baris ?? dataset?.baris_bersih,
+                edaOverview?.total_rows ??
+                  edaOverview?.jumlah_baris ??
+                  dataset?.baris_bersih,
                 0
               )}
             </strong>
@@ -494,6 +525,56 @@ export const AnalyticsTab: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Bar Filter Isi Data (Data Slicer) */}
+      {BACKEND_CAPABILITIES.B15_ANALYTICS_DATA_SLICER &&
+        !(optionsErrorMessage && !compareOptions) && (
+          <DataSlicerBar
+            datasetId={datasetId}
+            cleanVersion={cleanVersion}
+            columns={selectableColumns}
+            filters={dataFilters}
+            onChangeFilters={setDataFilters}
+            onResetAll={handleResetAllFilters}
+            totalRows={edaOverview?.total_rows ?? dataset?.baris_bersih ?? null}
+            filteredRows={
+              edaOverview?.filtered_rows ??
+              edaOverview?.jumlah_baris ??
+              dataset?.baris_bersih ??
+              null
+            }
+            isFetching={isEdaFetching}
+          />
+        )}
+
+      {/* Banner Peringatan bila Kolom pada Filter Aktif Tidak Lagi Ada di Versi Data Terbaru (422 COLUMN_NOT_FOUND) */}
+      {isColumnNotFoundFilterError && (
+        <div
+          role="alert"
+          className="p-4 rounded-card bg-anomaly-warning-bg-light dark:bg-anomaly-warning-bg-dark border border-anomaly-warning-text-light/35 dark:border-anomaly-warning-text-dark/40 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-5 h-5 text-anomaly-warning-text-light dark:text-anomaly-warning-text-dark flex-shrink-0 mt-0.5" />
+            <div>
+              <h3 className="text-sm font-bold text-text-primary-light dark:text-text-primary-dark">
+                Filter Aktif Merujuk Kolom yang Tidak Tersedia
+              </h3>
+              <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark mt-0.5">
+                {edaErrorMessage ||
+                  'Salah satu kolom pada filter aktif tidak ditemukan pada versi data bersih terbaru. Atur ulang filter untuk menampilkan analisis kembali.'}
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="primary"
+            icon={<RotateCcw className="w-4 h-4" />}
+            onClick={handleResetAllFilters}
+          >
+            Reset Semua Filter
+          </Button>
+        </div>
+      )}
 
       {/* Penanganan Error Tingkat Opsi Kolom (Misal Backend Mati Saat Baru Membuka Tab 3) */}
       {optionsErrorMessage && !compareOptions ? (
@@ -571,6 +652,40 @@ export const AnalyticsTab: React.FC = () => {
                   </Button>
                 </div>
               </div>
+            ) : isFilteredZeroRows ? (
+              /* Kondisi Kosong 0 Baris saat Filter Isi Data Tidak Menemukan Baris yang Cocok */
+              <div
+                role="status"
+                className="p-10 rounded-card bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-center space-y-3"
+              >
+                <div className="w-12 h-12 rounded-full bg-anomaly-warning-bg-light dark:bg-anomaly-warning-bg-dark text-anomaly-warning-text-light dark:text-anomaly-warning-text-dark mx-auto flex items-center justify-center">
+                  <Filter className="w-6 h-6" aria-hidden="true" />
+                </div>
+                <h3 className="text-base font-bold text-text-primary-light dark:text-text-primary-dark">
+                  Tidak ada data yang cocok dengan filter
+                </h3>
+                <p className="text-sm text-text-secondary-light dark:text-text-secondary-dark max-w-md mx-auto">
+                  Kombinasi filter isi data saat ini menghasilkan 0 baris dari{' '}
+                  <strong className="font-mono tabular-numbers">
+                    {formatNumberId(
+                      edaOverview?.total_rows ?? dataset?.baris_bersih ?? 0,
+                      0
+                    )}
+                  </strong>{' '}
+                  baris data bersih. Longgarkan salah satu filter di atas atau
+                  reset seluruh filter untuk menampilkan analisis kembali.
+                </p>
+                <div className="pt-2">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    icon={<RotateCcw className="w-4 h-4" />}
+                    onClick={handleResetAllFilters}
+                  >
+                    Reset Semua Filter
+                  </Button>
+                </div>
+              </div>
             ) : (
               <>
                 {/* 1 & 2. Kartu Komparasi Kategori (Bar Chart) & Proporsi Indikator (Donut Chart) */}
@@ -585,6 +700,7 @@ export const AnalyticsTab: React.FC = () => {
                       primaryCategory={activePrimaryCategory}
                       timeColumn={activeTimeCol}
                       aggregation={activeAgg}
+                      filtersJson={filtersJson}
                     />
                   )}
 
@@ -602,6 +718,7 @@ export const AnalyticsTab: React.FC = () => {
                       timeColumn={activeTimeCol}
                       categoryUniqueCount={activeCategoryUniqueCount}
                       aggregation={activeAgg}
+                      filtersJson={filtersJson}
                     />
                   )}
 
@@ -623,6 +740,7 @@ export const AnalyticsTab: React.FC = () => {
                     isEdaFetching={isEdaFetching || isOptionsFetching}
                     edaErrorMessage={edaErrorMessage}
                     onRetryEda={() => refetchEda()}
+                    filtersJson={filtersJson}
                   />
                 )}
 
@@ -643,6 +761,7 @@ export const AnalyticsTab: React.FC = () => {
                           primaryCategory={activePrimaryCategory}
                           timeColumn={activeTimeCol}
                           aggregation={activeAgg}
+                          filtersJson={filtersJson}
                         />
                       )}
 
@@ -679,6 +798,7 @@ export const AnalyticsTab: React.FC = () => {
                       timeColumn={activeTimeCol}
                       availablePeriods={compareOptions?.periode || []}
                       aggregation={activeAgg}
+                      filtersJson={filtersJson}
                     />
                   )}
 
@@ -713,6 +833,7 @@ export const AnalyticsTab: React.FC = () => {
                   selectedCategories={debouncedSelection.categories}
                   primaryNumeric={activePrimaryNumeric}
                   aggregation={activeAgg}
+                  filtersJson={filtersJson}
                 />
               </>
             )}

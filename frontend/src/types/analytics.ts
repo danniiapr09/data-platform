@@ -47,6 +47,8 @@ export interface EdaCorrelationPair {
 export interface EdaOverviewResponse {
   dataset_id: number;
   jumlah_baris: number;
+  total_rows?: number;
+  filtered_rows?: number;
   kolom_waktu: string | null;
   kandidat_indikator: string[];
   ringkasan: {
@@ -71,6 +73,8 @@ export interface EdaDistributionResponse {
   kolom: string;
   skewness: number | null;
   bins: EdaDistributionBin[];
+  total_rows?: number;
+  filtered_rows?: number;
 }
 
 /** Satu titik periode deret waktu pada GET /datasets/{id}/eda/trend */
@@ -94,6 +98,8 @@ export interface EdaTrendResponse {
   agg: AggregationFunction;
   total: EdaTrendSeries;
   per_kelompok: Record<string, EdaTrendSeries> | null;
+  total_rows?: number;
+  filtered_rows?: number;
 }
 
 /** Respons dari GET /datasets/{id}/compare/options (F-24 & F-34) */
@@ -124,6 +130,8 @@ export interface CompareCategoryResponse {
   grafik_disarankan: string[];
   data: CompareCategoryItem[];
   deskripsi: string;
+  total_rows?: number;
+  filtered_rows?: number;
 }
 
 /** Item perubahan periode pada GET /datasets/{id}/compare/periode */
@@ -147,6 +155,8 @@ export interface ComparePeriodeResponse {
   grafik_disarankan: string[];
   data: ComparePeriodeItem[];
   deskripsi: string;
+  total_rows?: number;
+  filtered_rows?: number;
 }
 
 /** Item rasio per kelompok pada GET /datasets/{id}/ratio */
@@ -169,6 +179,8 @@ export interface RatioResponse {
   grafik_disarankan: string[];
   data: RatioCategoryItem[];
   deskripsi: string;
+  total_rows?: number;
+  filtered_rows?: number;
 }
 
 /** Node hierarki untuk kontrak B-07 (GET /datasets/{id}/analysis/hierarchy) */
@@ -180,7 +192,10 @@ export interface HierarchyNodeItem {
 }
 
 /** Respons kontrak B-07: GET /datasets/{id}/analysis/hierarchy (mengembalikan objek root langsung) */
-export type HierarchyAnalysisResponse = HierarchyNodeItem;
+export interface HierarchyAnalysisResponse extends HierarchyNodeItem {
+  total_rows?: number;
+  filtered_rows?: number;
+}
 
 /** Respons kontrak B-07: GET /datasets/{id}/analysis/matrix */
 export interface Matrix2DAnalysisResponse {
@@ -193,7 +208,38 @@ export interface Matrix2DAnalysisResponse {
   values: Array<Array<number | null>>;
   min: number | null;
   max: number | null;
+  total_rows?: number;
+  filtered_rows?: number;
 }
+
+/** Item nilai unik + frekuensi pada GET /datasets/{id}/columns/{kolom}/values (B-15A) */
+export interface ColumnValueItem {
+  value: string | number | boolean;
+  count: number;
+}
+
+/** Respons dari GET /datasets/{id}/columns/{kolom}/values (B-15A) */
+export interface ColumnValuesResponse {
+  kolom: string;
+  tipe: 'integer' | 'float' | 'boolean' | 'datetime' | 'text' | string;
+  total_unik: number;
+  truncated: boolean;
+  has_null: boolean;
+  min?: number | null;
+  max?: number | null;
+  values: ColumnValueItem[];
+}
+
+/** Aturan filter isi data untuk satu kolom (B-15B) */
+export interface DataFilterRule {
+  in?: Array<string | number | boolean>;
+  min?: number | string | null;
+  max?: number | string | null;
+  include_null?: boolean;
+}
+
+/** Peta filter isi data multi-kolom (AND antar kolom, OR antar nilai di kolom sama) */
+export type AnalyticsDataFilters = Record<string, DataFilterRule>;
 
 /** Jenis kolom untuk panel pemilih kolom reaktif (F-34) */
 export type AnalyticsColumnKind = 'category' | 'numeric' | 'time';

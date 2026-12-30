@@ -43,6 +43,7 @@ export interface EdaDescriptiveHistRatioSectionProps {
   isEdaFetching?: boolean;
   edaErrorMessage?: string | null;
   onRetryEda?: () => void;
+  filtersJson?: string;
 }
 
 /**
@@ -73,6 +74,7 @@ export const EdaDescriptiveHistRatioSection: React.FC<
   isEdaFetching,
   edaErrorMessage,
   onRetryEda,
+  filtersJson,
 }) => {
   // State Slider Bins Histogram (dengan debounce 300 ms sesuai Butir h)
   const [rawBins, setRawBins] = useState<number>(10);
@@ -123,6 +125,7 @@ export const EdaDescriptiveHistRatioSection: React.FC<
       cleanVersion,
       primaryNumeric,
       debouncedBins,
+      filtersJson ?? null,
     ],
     queryFn: ({ signal }) =>
       getEdaDistribution(
@@ -130,6 +133,7 @@ export const EdaDescriptiveHistRatioSection: React.FC<
         {
           kolom: primaryNumeric!,
           bins: debouncedBins,
+          filters: filtersJson,
         },
         signal
       ),
@@ -167,6 +171,7 @@ export const EdaDescriptiveHistRatioSection: React.FC<
       ratioGroupCol,
       timeColumn,
       asPercent,
+      filtersJson ?? null,
     ],
     queryFn: ({ signal }) =>
       getRatioAnalysis(
@@ -178,6 +183,7 @@ export const EdaDescriptiveHistRatioSection: React.FC<
           sebagai_persen: asPercent,
           waktu: timeColumn,
           urut: 'desc',
+          filters: filtersJson,
         },
         signal
       ),

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { AggregationFunction } from '@/types/analytics';
+import { AggregationFunction, AnalyticsDataFilters } from '@/types/analytics';
 
 export interface Tab1MemoryState {
   selectedVersion?: 'raw' | 'clean';
@@ -23,6 +23,7 @@ export interface Tab3MemoryState {
   manualTimeColumn?: string;
   aggregation?: AggregationFunction;
   hasInitialized?: boolean;
+  dataFilters?: AnalyticsDataFilters;
 }
 
 export interface Tab4MemoryState {

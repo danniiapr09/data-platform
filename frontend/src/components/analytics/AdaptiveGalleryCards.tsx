@@ -155,6 +155,7 @@ export interface CategoryBarAndDonutCardsProps {
   primaryCategory: string;
   timeColumn: string | null;
   aggregation: AggregationFunction;
+  filtersJson?: string;
 }
 
 export const CategoryBarAndDonutCards: React.FC<
@@ -167,6 +168,7 @@ export const CategoryBarAndDonutCards: React.FC<
   primaryCategory,
   timeColumn,
   aggregation,
+  filtersJson,
 }) => {
   const [barTopLimit, setBarTopLimit] = useState<number>(15);
   const [isBarFullscreen, setIsBarFullscreen] = useState(false);
@@ -189,6 +191,7 @@ export const CategoryBarAndDonutCards: React.FC<
       primaryNumeric,
       primaryCategory,
       aggregation,
+      filtersJson ?? null,
     ],
     queryFn: ({ signal }) =>
       getCompareCategory(
@@ -199,6 +202,7 @@ export const CategoryBarAndDonutCards: React.FC<
           agg: aggregation,
           waktu: timeColumn,
           urut: 'desc',
+          filters: filtersJson,
         },
         signal
       ),
@@ -721,6 +725,7 @@ export interface TrendLineAndTimeHeatmapCardsProps {
   timeColumn: string;
   categoryUniqueCount?: number;
   aggregation: AggregationFunction;
+  filtersJson?: string;
 }
 
 export const TrendLineAndTimeHeatmapCards: React.FC<
@@ -735,6 +740,7 @@ export const TrendLineAndTimeHeatmapCards: React.FC<
   timeColumn,
   categoryUniqueCount,
   aggregation,
+  filtersJson,
 }) => {
   const [lineMode, setLineMode] = useState<'indicators' | 'groups'>(
     'indicators'
@@ -767,6 +773,7 @@ export const TrendLineAndTimeHeatmapCards: React.FC<
       timeColumn,
       aggregation,
       canUseGroupBy ? primaryCategory : null,
+      filtersJson ?? null,
     ],
     queryFn: ({ signal }) =>
       getEdaTrend(
@@ -776,6 +783,7 @@ export const TrendLineAndTimeHeatmapCards: React.FC<
           waktu: timeColumn,
           agg: aggregation,
           group_by: canUseGroupBy ? primaryCategory : null,
+          filters: filtersJson,
         },
         signal
       ),
@@ -802,6 +810,7 @@ export const TrendLineAndTimeHeatmapCards: React.FC<
       secondaryNumeric,
       timeColumn,
       aggregation,
+      filtersJson ?? null,
     ],
     queryFn: ({ signal }) =>
       getEdaTrend(
@@ -810,6 +819,7 @@ export const TrendLineAndTimeHeatmapCards: React.FC<
           nilai: secondaryNumeric!,
           waktu: timeColumn,
           agg: aggregation,
+          filters: filtersJson,
         },
         signal
       ),
@@ -1576,6 +1586,7 @@ export interface GroupBubbleScatterCardProps {
   primaryCategory: string;
   timeColumn: string | null;
   aggregation: AggregationFunction;
+  filtersJson?: string;
 }
 
 /**
@@ -1597,6 +1608,7 @@ export const GroupBubbleScatterCard: React.FC<GroupBubbleScatterCardProps> = ({
   primaryCategory,
   timeColumn,
   aggregation,
+  filtersJson,
 }) => {
   const [isFullscreenOpen, setIsFullscreenOpen] = useState(false);
 
@@ -1617,6 +1629,7 @@ export const GroupBubbleScatterCard: React.FC<GroupBubbleScatterCardProps> = ({
       primaryNumeric,
       primaryCategory,
       aggregation,
+      filtersJson ?? null,
     ],
     queryFn: ({ signal }) =>
       getCompareCategory(
@@ -1627,6 +1640,7 @@ export const GroupBubbleScatterCard: React.FC<GroupBubbleScatterCardProps> = ({
           agg: aggregation,
           waktu: timeColumn,
           urut: 'desc',
+          filters: filtersJson,
         },
         signal
       ),
@@ -1650,6 +1664,7 @@ export const GroupBubbleScatterCard: React.FC<GroupBubbleScatterCardProps> = ({
       secondaryNumeric,
       primaryCategory,
       aggregation,
+      filtersJson ?? null,
     ],
     queryFn: ({ signal }) =>
       getCompareCategory(
@@ -1660,6 +1675,7 @@ export const GroupBubbleScatterCard: React.FC<GroupBubbleScatterCardProps> = ({
           agg: aggregation,
           waktu: timeColumn,
           urut: 'desc',
+          filters: filtersJson,
         },
         signal
       ),
@@ -1690,6 +1706,7 @@ export const GroupBubbleScatterCard: React.FC<GroupBubbleScatterCardProps> = ({
       tertiaryNumeric,
       primaryCategory,
       aggregation,
+      filtersJson ?? null,
     ],
     queryFn: ({ signal }) =>
       getCompareCategory(
@@ -1700,6 +1717,7 @@ export const GroupBubbleScatterCard: React.FC<GroupBubbleScatterCardProps> = ({
           agg: aggregation,
           waktu: timeColumn,
           urut: 'desc',
+          filters: filtersJson,
         },
         signal
       ),
@@ -1971,6 +1989,7 @@ export interface B07GalleryCardsSectionProps {
   selectedCategories: string[];
   primaryNumeric: string | null;
   aggregation: AggregationFunction;
+  filtersJson?: string;
 }
 
 /**
@@ -2020,6 +2039,7 @@ export const B07GalleryCardsSection: React.FC<B07GalleryCardsSectionProps> = ({
   selectedCategories,
   primaryNumeric,
   aggregation,
+  filtersJson,
 }) => {
   const isB07Enabled =
     BACKEND_CAPABILITIES.B07_HIERARCHY_MATRIX_ANALYSIS_ENDPOINT;
@@ -2068,6 +2088,7 @@ export const B07GalleryCardsSection: React.FC<B07GalleryCardsSectionProps> = ({
       catB,
       primaryNumeric,
       aggregation,
+      filtersJson ?? null,
     ],
     queryFn: ({ signal }) =>
       getMatrix2DAnalysis(
@@ -2077,6 +2098,7 @@ export const B07GalleryCardsSection: React.FC<B07GalleryCardsSectionProps> = ({
           col: catB,
           metric: primaryNumeric,
           agg: aggregation,
+          filters: filtersJson,
         },
         signal
       ),
@@ -2099,6 +2121,7 @@ export const B07GalleryCardsSection: React.FC<B07GalleryCardsSectionProps> = ({
       uniqueCategories,
       effectiveHierarchyAgg === 'count' ? null : primaryNumeric,
       effectiveHierarchyAgg,
+      filtersJson ?? null,
     ],
     queryFn: ({ signal }) =>
       getHierarchyAnalysis(
@@ -2107,6 +2130,7 @@ export const B07GalleryCardsSection: React.FC<B07GalleryCardsSectionProps> = ({
           levels: uniqueCategories,
           metric: effectiveHierarchyAgg === 'count' ? null : primaryNumeric,
           agg: effectiveHierarchyAgg,
+          filters: filtersJson,
         },
         signal
       ),

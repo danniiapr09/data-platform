@@ -20,7 +20,7 @@ const STANDARD_ERROR_CODE_MESSAGES: Record<string, string> = {
   KOLOM_TIDAK_DITEMUKAN:
     'Kolom yang dipilih tidak ditemukan pada data bersih dataset ini.',
   INVALID_FILTER:
-    'Filter status anomali yang dipilih tidak valid. Silakan pilih filter yang tersedia.',
+    'Parameter filter yang dipilih tidak valid. Silakan periksa kembali filter Anda.',
   INVALID_SORT:
     'Kolom pengurutan yang dipilih tidak tersedia pada dataset ini.',
   INVALID_ORDER:
@@ -119,6 +119,8 @@ export function resolveStandardErrorMessage(
         'NOT_LOGGED_IN',
         'SESSION_EXPIRED',
         'INVALID_TOKEN',
+        'INVALID_FILTER',
+        'COLUMN_NOT_FOUND',
       ].includes(errorCode);
 
       if (isSpecificCode) {

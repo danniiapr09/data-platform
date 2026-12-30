@@ -2,6 +2,8 @@ import { apiClient } from './apiClient';
 import { BACKEND_CAPABILITIES } from '@/config/backendCapabilities';
 import {
   AggregationFunction,
+  AnalyticsDataFilters,
+  ColumnValuesResponse,
   CompareCategoryResponse,
   CompareOptionsResponse,
   ComparePeriodeResponse,
@@ -22,14 +24,93 @@ import {
  * tanpa memicu toast error ganda.
  */
 
+/**
+ * Serialisasi deterministik objek filter isi data (B-15B) menjadi string JSON
+ * untuk `queryKey` React Query dan parameter `filters` Axios (tanpa `encodeURIComponent`
+ * manual karena Axios otomatis meng-URL-encode query parameter).
+ * Mengembalikan `undefined` bila tidak ada filter aktif.
+ */
+export function serializeAnalyticsFilters(
+  filters: AnalyticsDataFilters | null | undefined
+): string | undefined {
+  if (!BACKEND_CAPABILITIES.B15_ANALYTICS_DATA_SLICER || !filters) {
+    return undefined;
+  }
+  const sortedCols = Object.keys(filters).sort();
+  const normalized: AnalyticsDataFilters = {};
+  for (const col of sortedCols) {
+    const rule = filters[col];
+    if (!rule) continue;
+    const hasIn = Array.isArray(rule.in) && rule.in.length > 0;
+    const hasMin = rule.min !== undefined && rule.min !== null && rule.min !== '';
+    const hasMax = rule.max !== undefined && rule.max !== null && rule.max !== '';
+    const hasIncludeNull = typeof rule.include_null === 'boolean';
+    if (!hasIn && !hasMin && !hasMax && !hasIncludeNull) {
+      continue;
+    }
+    const cleanRule: AnalyticsDataFilters[string] = {};
+    if (hasIn) {
+      cleanRule.in = [...rule.in!];
+    }
+    if (hasMin) {
+      cleanRule.min = rule.min;
+    }
+    if (hasMax) {
+      cleanRule.max = rule.max;
+    }
+    if (hasIncludeNull) {
+      cleanRule.include_null = rule.include_null;
+    }
+    normalized[col] = cleanRule;
+  }
+  if (Object.keys(normalized).length === 0) {
+    return undefined;
+  }
+  return JSON.stringify(normalized);
+}
+
+// B-15A: Daftar nilai unik + frekuensi atau rentang min/max per kolom
+export async function getColumnValues(
+  datasetId: number | string,
+  kolom: string,
+  params?: {
+    search?: string;
+    limit?: number;
+  },
+  signal?: AbortSignal
+): Promise<ColumnValuesResponse> {
+  const queryParams: Record<string, string | number> = {
+    limit: params?.limit ?? 100,
+  };
+  if (params?.search && params.search.trim() !== '') {
+    queryParams.search = params.search.trim();
+  }
+  const encodedKolom = encodeURIComponent(kolom);
+  const response = await apiClient.get<ColumnValuesResponse>(
+    `/datasets/${datasetId}/columns/${encodedKolom}/values`,
+    {
+      params: queryParams,
+      signal,
+      skipErrorToast: true,
+    }
+  );
+  return response.data;
+}
+
 // F-21: Ikhtisar Statistik 5 Angka, Profil Kategorikal & Matriks Korelasi (GET /datasets/{id}/eda)
 export async function getEdaOverview(
   datasetId: number | string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  filters?: string
 ): Promise<EdaOverviewResponse> {
+  const queryParams: Record<string, string> = {};
+  if (filters) {
+    queryParams.filters = filters;
+  }
   const response = await apiClient.get<EdaOverviewResponse>(
     `/datasets/${datasetId}/eda`,
     {
+      params: Object.keys(queryParams).length > 0 ? queryParams : undefined,
       signal,
       skipErrorToast: true,
     }
@@ -43,16 +124,21 @@ export async function getEdaDistribution(
   params: {
     kolom: string;
     bins?: number;
+    filters?: string;
   },
   signal?: AbortSignal
 ): Promise<EdaDistributionResponse> {
+  const queryParams: Record<string, string | number> = {
+    kolom: params.kolom,
+    bins: params.bins ?? 10,
+  };
+  if (params.filters) {
+    queryParams.filters = params.filters;
+  }
   const response = await apiClient.get<EdaDistributionResponse>(
     `/datasets/${datasetId}/eda/distribution`,
     {
-      params: {
-        kolom: params.kolom,
-        bins: params.bins ?? 10,
-      },
+      params: queryParams,
       signal,
       skipErrorToast: true,
     }
@@ -68,6 +154,7 @@ export async function getEdaTrend(
     waktu?: string | null;
     agg?: AggregationFunction;
     group_by?: string | null;
+    filters?: string;
   },
   signal?: AbortSignal
 ): Promise<EdaTrendResponse> {
@@ -80,6 +167,9 @@ export async function getEdaTrend(
   }
   if (params.group_by) {
     queryParams.group_by = params.group_by;
+  }
+  if (params.filters) {
+    queryParams.filters = params.filters;
   }
 
   const response = await apiClient.get<EdaTrendResponse>(
@@ -123,6 +213,7 @@ export async function getCompareCategory(
     filter_nilai?: string | null;
     urut?: SortOrder;
     top?: number | null;
+    filters?: string;
   },
   signal?: AbortSignal
 ): Promise<CompareCategoryResponse> {
@@ -146,6 +237,9 @@ export async function getCompareCategory(
   }
   if (params.top !== undefined && params.top !== null) {
     queryParams.top = params.top;
+  }
+  if (params.filters) {
+    queryParams.filters = params.filters;
   }
 
   const response = await apiClient.get<CompareCategoryResponse>(
@@ -171,6 +265,7 @@ export async function getComparePeriode(
     waktu?: string | null;
     filter_kolom?: string | null;
     filter_nilai?: string | null;
+    filters?: string;
   },
   signal?: AbortSignal
 ): Promise<ComparePeriodeResponse> {
@@ -185,6 +280,9 @@ export async function getComparePeriode(
   if (params.filter_kolom && params.filter_nilai) {
     queryParams.filter_kolom = params.filter_kolom;
     queryParams.filter_nilai = params.filter_nilai;
+  }
+  if (params.filters) {
+    queryParams.filters = params.filters;
   }
 
   const response = await apiClient.get<ComparePeriodeResponse>(
@@ -214,6 +312,7 @@ export async function getRatioAnalysis(
     filter_nilai?: string | null;
     urut?: SortOrder;
     top?: number | null;
+    filters?: string;
   },
   signal?: AbortSignal
 ): Promise<RatioResponse> {
@@ -239,6 +338,9 @@ export async function getRatioAnalysis(
   if (params.top !== undefined && params.top !== null) {
     queryParams.top = params.top;
   }
+  if (params.filters) {
+    queryParams.filters = params.filters;
+  }
 
   const response = await apiClient.get<RatioResponse>(
     `/datasets/${datasetId}/ratio`,
@@ -258,6 +360,7 @@ export async function getHierarchyAnalysis(
     levels: string[];
     metric?: string | null;
     agg?: MatrixHierarchyAggregation;
+    filters?: string;
   },
   signal?: AbortSignal
 ): Promise<HierarchyAnalysisResponse | null> {
@@ -271,6 +374,9 @@ export async function getHierarchyAnalysis(
   };
   if (params.metric && params.metric.trim() !== '') {
     queryParams.metric = params.metric.trim();
+  }
+  if (params.filters) {
+    queryParams.filters = params.filters;
   }
   const response = await apiClient.get<HierarchyAnalysisResponse>(
     `/datasets/${datasetId}/analysis/hierarchy`,
@@ -291,6 +397,7 @@ export async function getMatrix2DAnalysis(
     col: string;
     metric?: string | null;
     agg?: MatrixHierarchyAggregation;
+    filters?: string;
   },
   signal?: AbortSignal
 ): Promise<Matrix2DAnalysisResponse | null> {
@@ -305,6 +412,9 @@ export async function getMatrix2DAnalysis(
   };
   if (params.metric && params.metric.trim() !== '') {
     queryParams.metric = params.metric.trim();
+  }
+  if (params.filters) {
+    queryParams.filters = params.filters;
   }
   const response = await apiClient.get<Matrix2DAnalysisResponse>(
     `/datasets/${datasetId}/analysis/matrix`,
