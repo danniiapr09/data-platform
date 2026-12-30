@@ -67,8 +67,9 @@ Frontend berkomunikasi **langsung ke FastAPI menggunakan sesi JWT di cookie `Htt
 | Method | Endpoint | Keterangan |
 |---|---|---|
 | `GET` / `PATCH` | `/datasets/{id}/columns` | Profil kolom & simpan deskripsi kolom |
+| `GET` | `/datasets/{id}/columns/{kolom}/values` | Daftar nilai unik + frekuensi (`search`, `limit` default 100 maks 500) atau `min`/`max` untuk kolom numerik (Data Slicer B-15A) |
 | `GET` | `/datasets/{id}/ringkasan` | Ringkasan eksekutif dataset |
-| `GET` | `/datasets/{id}/analysis/*` | EDA, tren, korelasi, hierarki (`hierarchy`), matriks 2D (`matrix`), perbandingan (`compare`) |
+| `GET` | `/datasets/{id}/eda`, `/eda/distribution`, `/eda/trend`, `/compare`, `/compare/periode`, `/ratio`, `/analysis/hierarchy`, `/analysis/matrix` | Endpoint analitik Tab 3; semua mendukung query opsional `filters` (JSON ter-encode, mis. `{"wilayah":{"in":["Kota Bandung"],"include_null":false},"tahun":{"min":2023,"max":2024}}`) dan mengembalikan `total_rows` + `filtered_rows` (HTTP 200 dengan data kosong jika 0 baris cocok; `422 INVALID_FILTER`/`COLUMN_NOT_FOUND` jika filter tidak valid) |
 | `POST` | `/datasets/{id}/forecast` | Jalankan forecasting (`nilai`, `waktu`, `agg`, `horizon`) |
 | `GET` | `/datasets/{id}/forecast` | Hasil prediksi tersimpan |
 | `GET` | `/datasets/{id}/forecast/laporan` | Laporan lengkap forecast (termasuk versi data bersih & penanda usang) |

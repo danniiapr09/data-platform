@@ -2,6 +2,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from ..analysis.slicer import apply_data_filters
 from ..db import get_db
 from ..errors import AppError
 from .analysis import load_clean_df
@@ -85,6 +86,7 @@ def hierarchy(
     levels: str = Query(..., min_length=1),
     metric: str | None = None,
     agg: str = "sum",
+    filters: str | None = None,
     db: Session = Depends(get_db),
 ):
     get_dataset_or_404(db, dataset_id)
@@ -94,9 +96,10 @@ def hierarchy(
         raise AppError(422, "INVALID_LEVELS", f"levels harus 1 sampai {MAX_LEVELS} nama kolom yang berbeda.",
                        field="levels")
     _require_columns(df, cols, "levels")
-    work = _prepare(df, cols, metric, agg)
+    sub, total_rows, filtered_rows = apply_data_filters(df, filters)
+    work = _prepare(sub, cols, metric, agg)
     if work.empty:
-        return {"name": "root", "children": []}
+        return {"name": "root", "children": [], "total_rows": total_rows, "filtered_rows": filtered_rows}
 
     tree: dict = {}
     for key, val in _grouped(work, cols, agg).items():
@@ -105,7 +108,8 @@ def hierarchy(
         for k in key[:-1]:
             node = node.setdefault(k, {})
         node[key[-1]] = _num(val)
-    return {"name": "root", "children": _to_nodes(tree)}
+    return {"name": "root", "children": _to_nodes(tree),
+            "total_rows": total_rows, "filtered_rows": filtered_rows}
 
 
 @router.get("/matrix")
@@ -115,6 +119,7 @@ def matrix(
     col: str,
     metric: str | None = None,
     agg: str = "sum",
+    filters: str | None = None,
     db: Session = Depends(get_db),
 ):
     get_dataset_or_404(db, dataset_id)
@@ -123,9 +128,11 @@ def matrix(
         raise AppError(422, "SAME_AXIS", "row dan col harus kolom yang berbeda.", field="col")
     _require_columns(df, [row], "row")
     _require_columns(df, [col], "col")
-    work = _prepare(df, [row, col], metric, agg)
+    sub, total_rows, filtered_rows = apply_data_filters(df, filters)
+    work = _prepare(sub, [row, col], metric, agg)
     empty = {"row": row, "col": col, "metric": metric, "agg": agg,
-             "rows": [], "cols": [], "values": [], "min": None, "max": None}
+             "rows": [], "cols": [], "values": [], "min": None, "max": None,
+             "total_rows": total_rows, "filtered_rows": filtered_rows}
     if work.empty:
         return empty
 
@@ -137,6 +144,6 @@ def matrix(
     col_labels = sorted(table.columns, key=_natural)
     table = table.reindex(index=row_labels, columns=col_labels)
     values = [[None if pd.isna(v) else _num(v) for v in r] for r in table.itertuples(index=False)]
-    flat = [v for r in values for v in r if v is not None]
+    flat = [v for v in values for v in r if v is not None]
     return {**empty, "rows": row_labels, "cols": col_labels, "values": values,
             "min": min(flat) if flat else None, "max": max(flat) if flat else None}
