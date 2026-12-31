@@ -512,7 +512,7 @@ export function buildVerifiedRowMapping(
         isValid: false,
         method: 'failed',
         failureReason:
-          'Dataset memiliki lebih dari 200 baris mentah disertai penghapusan baris, sedangkan endpoint pratinjau saat ini dibatasi 200 baris tanpa atribut row_index eksplisit (B-04/B-05).',
+          'Dataset memiliki lebih dari 200 baris mentah disertai penghapusan baris, sedangkan pratinjau data bersih terbatas 200 baris tanpa penanda nomor baris eksplisit.',
         verifiedRows: [],
         rowByRowIndex: {},
         droppedRowIndices: [],
